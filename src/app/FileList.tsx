@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   extensionOf,
@@ -15,11 +15,10 @@ import { baseName, CANCELLED, isWithin, parentPath, samePath, type FsEntry } fro
 import type { Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { focusList, onListCommand, useExplorer } from './context';
+import { beginDrag, onFilesDropped, useDragState, type DropMode } from './dragging';
 import { confirmAction, errorText, showError } from './platform';
 
 const ROW_HEIGHT = 24;
-/** Paths dragged from a file list, so a drop can tell them from anything else. */
-export const DRAG_PATHS = 'application/x-advexp-paths';
 
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'name', label: '이름' },
@@ -98,7 +97,9 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
   const [anchorPath, setAnchorPath] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const drag = useDragState();
+  /** The folder a drag is over in this list, if any. */
+  const dropTarget = drag.item && drag.over?.startsWith(`f:${side}:`) ? drag.over.slice(4) : null;
   /** A note in the status bar about the folder `path` (e.g. why it was opened instead of another). */
   const [notice, setNotice] = useState<{ path: string; text: string } | null>(null);
   const pending = useRef<PendingSelect | null>(null);
@@ -483,39 +484,21 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     });
   }
 
-  function onDragStart(e: DragEvent, index: number) {
-    const entry = view[index];
+  /** What a drag that starts on the item carries: the selection if the item is in it. */
+  function dragItems(entry: FsEntry) {
     const items = selected.has(entry.path) ? selection() : [entry];
-    if (!selected.has(entry.path)) setSelected(new Set([entry.path]));
-    e.dataTransfer.setData(DRAG_PATHS, JSON.stringify(items.map((x) => x.path)));
-    e.dataTransfer.effectAllowed = 'copyMove';
+    return { kind: 'files' as const, paths: items.map((x) => x.path) };
   }
 
-  /** Drop on a folder row puts the items in that folder; elsewhere in the list, in this folder. */
-  function dropHandlers(dest: string) {
-    return {
-      onDragOver: (e: DragEvent) => {
-        if (!e.dataTransfer.types.includes(DRAG_PATHS)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move';
-        setDropTarget(dest);
-      },
-      onDragLeave: () => setDropTarget(null),
-      onDrop: (e: DragEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setDropTarget(null);
-        const raw = e.dataTransfer.getData(DRAG_PATHS);
-        if (!raw) return;
-        const paths = (JSON.parse(raw) as string[]).filter((p) => !isWithin(dest, p));
-        const fromHere = paths.every((p) => samePath(parentPath(p) ?? '', dest));
-        if (!paths.length || (fromHere && !e.ctrlKey)) return;
-        const mode = e.ctrlKey ? 'copy' : 'move';
-        void attempt(() => transfer(mode, paths, dest));
-      },
-    };
+  /** Files dropped on a folder row go in that folder; elsewhere in the list, in this folder (PRD F-5, F-17). */
+  function dropFiles(dest: string, dropped: string[], mode: DropMode) {
+    const paths = dropped.filter((p) => !isWithin(dest, p));
+    const fromHere = paths.every((p) => samePath(parentPath(p) ?? '', dest));
+    if (!paths.length || (fromHere && mode !== 'copy')) return;
+    void attempt(() => transfer(mode === 'move' ? 'move' : 'copy', paths, dest));
   }
+
+  useEffect(() => onFilesDropped(side, dropFiles));
 
   function sortBy(key: SortKey) {
     const { sort } = settings;
@@ -543,6 +526,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
       <div
         ref={scrollRef}
         className={`file-list${dropTarget === path ? ' drop-here' : ''}`}
+        data-drop-folder={path}
         data-side={side}
         tabIndex={0}
         role="grid"
@@ -553,7 +537,6 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
           if (e.target === e.currentTarget) setSelected(new Set());
         }}
         onContextMenu={onBackgroundMenu}
-        {...dropHandlers(path)}
       >
         {listing.error && !loading && <div className="list-message error">{listing.error}</div>}
         {listing.entries && !loading && view.length === 0 && (
@@ -575,20 +558,20 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
                 className={classes.join(' ')}
                 role="row"
                 aria-selected={isSelected}
-                draggable={renaming !== entry.path}
+                data-drop-folder={entry.isDir ? entry.path : undefined}
                 style={{ transform: `translateY(${row.start}px)`, height: ROW_HEIGHT }}
                 // A press on a selected item keeps the selection so several items can be dragged;
                 // a plain click (no drag) then selects that item alone.
                 onMouseDown={(e) => {
-                  if (e.button === 0 && (!isSelected || e.shiftKey || e.ctrlKey || e.metaKey)) onRowClick(e, row.index);
+                  if (e.button !== 0 || renaming === entry.path) return;
+                  if (!isSelected || e.shiftKey || e.ctrlKey || e.metaKey) onRowClick(e, row.index);
+                  if (!e.shiftKey && !e.ctrlKey && !e.metaKey) beginDrag(e, () => dragItems(entry));
                 }}
                 onClick={(e) => {
                   if (isSelected && !e.shiftKey && !e.ctrlKey && !e.metaKey) onRowClick(e, row.index);
                 }}
                 onDoubleClick={() => open(entry)}
                 onContextMenu={(e) => onRowMenu(e, row.index)}
-                onDragStart={(e) => onDragStart(e, row.index)}
-                {...(entry.isDir ? dropHandlers(entry.path) : {})}
               >
                 <span className="col-name" title={entry.name} style={{ paddingLeft: 2 + depth * 16 }}>
                   {entry.isDir ? (

@@ -28,6 +28,7 @@ src-tauri/src/
 | `app/FileList.tsx` | 한 폴더의 목록. 선택·커서(경로로 기억)·키·끌어다 놓기·오른쪽 클릭 메뉴·이름 바꾸기·가상 스크롤 |
 | `app/Panel.tsx` | 활성 탭의 주소 칸·이동 버튼·이름 필터 |
 | `app/TabBar.tsx` | 탭 클릭·닫기·끌어 옮기기 |
+| `app/dragging.ts`, `app/DragGhost.tsx` | 마우스로 끌기(파일·탭), 창 밖으로 내보내기·탐색기에서 받기 (F-17) |
 | `app/context.ts` | 공유 상태 타입, 메뉴 → 파일 목록 명령(`sendListCommand`) |
 | `app/updater.ts` | GitHub Releases 의 `latest.json` 확인 → 설치 |
 | `app/TransferDialog.tsx` | 복사·이동 진행 창과 취소 (`App.runTransfer` 가 띄움) |

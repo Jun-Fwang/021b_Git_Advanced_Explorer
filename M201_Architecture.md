@@ -39,9 +39,12 @@
 
 ## 4. 끌어다 놓기
 
-- 파일: 행을 끌면 `application/x-advexp-paths` 로 경로 목록을 싣는다. 폴더 행 위에 놓으면 그 폴더로, 목록 빈 곳에 놓으면 그 패널의 폴더로. 기본은 이동, Ctrl 을 누르면 복사.
-- 탭: `application/x-advexp-tab` 으로 `{side, index}`. 탭 위에 놓으면 그 자리, 탭 줄 빈 곳이면 끝.
-- `tauri.conf.json` 의 `dragDropEnabled: false` 가 있어야 Windows WebView2 에서 HTML 끌어다 놓기가 동작한다 (그래서 Windows 탐색기와 주고받기는 아직 안 된다. 2단계 먼저 할 일 F-17).
+- `tauri.conf.json` 의 `dragDropEnabled: true`: Windows 탐색기에서 끌어 온 파일을 Tauri 가 받아 `onDragDropEvent`(경로, 물리 픽셀 위치)로 알려 준다. 이걸 켜면 WebView2 의 HTML 끌어다 놓기가 동작하지 않으므로, 창 안의 끌기는 `app/dragging.ts` 가 마우스 이벤트로 한다.
+- `dragging.ts`: 누른 뒤 5px 넘게 움직이면 끌기 시작. 놓을 곳은 페이지에 표시해 둔다: `.file-list[data-side]` 안의 `data-drop-folder="<경로>"`(폴더 행, 목록 빈 곳), `.tab-bar[data-side]` 안의 `data-drop-tab="<위치>"`. 마우스 아래 요소를 `elementFromPoint` 로 찾고, 놓으면 그 패널의 `FileList`(`onFilesDropped`)나 탭 줄(`onTabDropped`)에 넘긴다. Esc 로 취소, 끌던 표시는 `DragGhost`.
+- 파일: 폴더 행 위에 놓으면 그 폴더로, 목록 빈 곳에 놓으면 그 패널의 폴더로. 기본은 이동, Ctrl 을 누르면 복사.
+- 탭: 탭 위에 놓으면 그 자리, 탭 줄 빈 곳이면 끝.
+- **창 밖으로 (F-17):** 파일을 끄는 중에 마우스가 창 밖으로 나가면 Rust `start_drag`(`drag` 크레이트, Windows `DoDragDrop`)에 넘긴다. Windows 탐색기·바탕 화면·다른 프로그램이 받으며, 늘 **복사**다 (`drag` 크레이트는 효과를 하나만 줄 수 있어 원본이 사라지지 않는 복사를 골랐다).
+- **창 안으로 (F-17):** 다른 프로그램에서 끌어 온 파일은 놓은 폴더로 **복사**한다 (원본은 그대로). 원래 그 폴더에 있던 것이면 무시한다.
 
 ## 5. 목록 그리기
 

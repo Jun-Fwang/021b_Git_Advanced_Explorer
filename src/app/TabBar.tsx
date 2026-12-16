@@ -1,35 +1,22 @@
-import { useState, type DragEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { baseName } from '../core/fs';
 import { currentPath, type PanelState, type Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { useExplorer } from './context';
-
-/** A dragged tab: which panel and position it comes from. */
-const DRAG_TAB = 'application/x-advexp-tab';
+import { beginDrag, onTabDropped, useDragState } from './dragging';
 
 /** The folder tabs of one panel (PRD T-2, T-3): click, middle-click to close, drag to reorder or to the other panel. */
 export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
   const { dispatch } = useExplorer();
-  const [dropAt, setDropAt] = useState<number | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const drag = useDragState();
+  /** Where a dragged tab would go in this bar: before the tab at this index. */
+  const dropAt = drag.item?.kind === 'tab' && drag.over?.startsWith(`t:${side}:`) ? Number(drag.over.slice(4)) : null;
 
-  const onDragOver = (e: DragEvent, index: number) => {
-    if (!e.dataTransfer.types.includes(DRAG_TAB)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.dataTransfer.dropEffect = 'move';
-    setDropAt(index);
-  };
-
-  const onDrop = (e: DragEvent, toIndex: number) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDropAt(null);
-    const raw = e.dataTransfer.getData(DRAG_TAB);
-    if (!raw) return;
-    const from = JSON.parse(raw) as { side: Side; index: number };
-    dispatch({ type: 'moveTab', from: from.side, index: from.index, to: side, toIndex });
-  };
+  useEffect(
+    () => onTabDropped((from, index, to, toIndex) => dispatch({ type: 'moveTab', from, index, to, toIndex })),
+    [dispatch],
+  );
 
   const newTab = () => dispatch({ type: 'newTab', side, path: currentPath(panel.tabs[panel.active]) });
 
@@ -38,9 +25,8 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
       className="tab-bar"
       role="tablist"
       onDoubleClick={(e) => e.target === e.currentTarget && newTab()}
-      onDragOver={(e) => onDragOver(e, panel.tabs.length)}
-      onDragLeave={() => setDropAt(null)}
-      onDrop={(e) => onDrop(e, panel.tabs.length)}
+      data-side={side}
+      data-drop-tab={panel.tabs.length}
     >
       {panel.tabs.map((tab, index) => {
         const path = currentPath(tab);
@@ -52,15 +38,11 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
             aria-selected={active}
             className={`tab${active ? ' active' : ''}${dropAt === index ? ' drop-before' : ''}`}
             title={path}
-            draggable
-            onDragStart={(e) => {
-              e.dataTransfer.setData(DRAG_TAB, JSON.stringify({ side, index }));
-              e.dataTransfer.effectAllowed = 'move';
-            }}
-            onDragOver={(e) => onDragOver(e, index)}
-            onDrop={(e) => onDrop(e, index)}
+            data-drop-tab={index}
             onMouseDown={(e) => {
-              if (e.button === 0) dispatch({ type: 'selectTab', side, index });
+              if (e.button !== 0) return;
+              dispatch({ type: 'selectTab', side, index });
+              beginDrag(e, () => ({ kind: 'tab', side, index }));
             }}
             onAuxClick={(e) => {
               if (e.button === 1) dispatch({ type: 'closeTab', side, index });

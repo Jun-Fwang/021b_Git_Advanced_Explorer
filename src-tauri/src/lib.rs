@@ -163,6 +163,36 @@ fn reveal_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Hands a file drag that left the window to Windows (PRD F-17), so the files can be
+/// dropped on Windows Explorer, the desktop or another program, which copies them.
+/// `DoDragDrop` runs its own loop until the drop, on the window's thread.
+#[tauri::command]
+fn start_drag(window: tauri::Window, paths: Vec<String>) -> Result<(), String> {
+    let files = self::paths(paths);
+    if files.is_empty() {
+        return Ok(());
+    }
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let icon = drag::Image::Raw(include_bytes!("../icons/32x32.png").to_vec());
+            let options = drag::Options {
+                mode: drag::DragMode::Copy,
+                ..Default::default()
+            };
+            if let Err(e) = drag::start_drag(
+                &target,
+                drag::DragItem::Files(files),
+                icon,
+                |_, _| {},
+                options,
+            ) {
+                eprintln!("drag failed: {e}");
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
 /// Whether this is the portable exe rather than an installed copy. The installer leaves
 /// `uninstall.exe` next to the app; the portable exe has none. Auto update runs the
 /// installer, which would add an installed copy instead of updating the portable one,
@@ -196,6 +226,7 @@ pub fn run() {
             trash_paths,
             open_path,
             reveal_path,
+            start_drag,
             is_portable
         ])
         .run(tauri::generate_context!())

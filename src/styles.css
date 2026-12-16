@@ -660,3 +660,27 @@ button {
   border-radius: 4px;
   background: var(--bg-soft);
 }
+
+/* Mouse dragging (dragging.ts): no text selection while it runs, and the label by the mouse. */
+body.dragging,
+body.dragging * {
+  cursor: default !important;
+  user-select: none;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 50;
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.drag-ghost.nowhere {
+  opacity: 0.6;
+}

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /** Runs against the web build, which shows the in-memory demo drives (C:\, D:\). */
 
@@ -193,4 +193,45 @@ test('folders unfold in place with the arrow, ←/→ and Ctrl+[ / Ctrl+] (F-20)
   await page.keyboard.press('Control+BracketLeft');
   await expect(row(page, 1, 'src')).toHaveCount(0);
   await expect(row(page, 1, '프로젝트')).toBeVisible();
+});
+
+/** Presses on `from`, moves in steps and lets go on `to`, as a person drags. */
+async function dragWithMouse(page: Page, from: Locator, to: Locator, ctrl = false) {
+  const a = (await from.boundingBox())!;
+  const b = (await to.boundingBox())!;
+  await page.mouse.move(a.x + 30, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 40, a.y + a.height / 2 + 4, { steps: 3 });
+  if (ctrl) await page.keyboard.down('Control');
+  await page.mouse.move(b.x + 30, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  if (ctrl) await page.keyboard.up('Control');
+}
+
+test('dragging files moves them, with Ctrl copies, onto a folder or another panel (F-5)', async ({ page }) => {
+  await row(page, 0, 'Users').dblclick();
+  await row(page, 0, 'demo').dblclick();
+  await row(page, 0, 'Downloads').dblclick();
+  // Onto the 프로젝트 folder of the right panel, with Ctrl: a copy.
+  await dragWithMouse(page, row(page, 0, 'setup.zip'), row(page, 1, '프로젝트'), true);
+  await expect(row(page, 0, 'setup.zip')).toBeVisible();
+  await row(page, 1, '프로젝트').dblclick();
+  await expect(row(page, 1, 'setup.zip')).toBeVisible();
+  // Onto the empty part of the right panel, without Ctrl: a move.
+  await dragWithMouse(page, row(page, 0, '사진.png'), list(page, 1).locator('.file-row').last());
+  await expect(row(page, 1, '사진.png')).toBeVisible();
+  await expect(row(page, 0, '사진.png')).toHaveCount(0);
+  // A short press without moving is a click, not a drag.
+  await row(page, 1, 'README.md').click();
+  await expect(row(page, 1, 'README.md')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('dragging a tab reorders it or moves it to the other panel (T-3)', async ({ page }) => {
+  const tabs = (side: 0 | 1) => panel(page, side).getByRole('tab');
+  await list(page, 0).focus();
+  await page.keyboard.press('Control+t');
+  await expect(tabs(0)).toHaveCount(2);
+  await dragWithMouse(page, tabs(0).nth(1), tabs(1).first());
+  await expect(tabs(0)).toHaveCount(1);
+  await expect(tabs(1)).toHaveCount(2);
 });

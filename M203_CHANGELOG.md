@@ -1,5 +1,15 @@
 # 변경 이력
 
+## [2026-12-16] 2단계: Windows 탐색기와 끌어다 놓기
+
+### Added
+- 파일을 창 밖(Windows 탐색기, 바탕 화면, 메일 등)으로 끌어 놓으면 복사. 탐색기에서 끌어 온 파일은 놓은 폴더(폴더 행 또는 목록 빈 곳)로 복사 (PRD F-17)
+- 끄는 동안 마우스 옆에 "이름 이동/복사", "탭 옮기기" 표시. Esc 로 끌기 취소
+
+### Changed
+- 창 안의 파일·탭 끌기를 HTML 끌어다 놓기 대신 마우스 이벤트로 처리 (`app/dragging.ts`). Windows 파일 끌어 놓기(`dragDropEnabled`)를 켜면 WebView2 의 HTML 끌어다 놓기가 꺼지기 때문 (F-5, T-3)
+- Rust 의존성 `drag` 추가 (Windows `DoDragDrop`)
+
 ## [2026-12-16] 2단계: 폴더 트리 펼치기
 
 ### Added

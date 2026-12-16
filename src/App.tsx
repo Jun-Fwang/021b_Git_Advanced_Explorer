@@ -24,6 +24,8 @@ import { useTheme } from './app/theme';
 import { TransferDialog } from './app/TransferDialog';
 import { checkForUpdate } from './app/updater';
 import { ViewErrorBoundary } from './app/ViewErrorBoundary';
+import { DragGhost } from './app/DragGhost';
+import { listenForOutsideDrops } from './app/dragging';
 
 /** Ctrl+wheel travel for one zoom step (as in 802). */
 const WHEEL_STEP = 60;
@@ -80,6 +82,16 @@ function ExplorerApp({ start }: { start: Start }) {
 
   const focusedPath = currentPath(activeTab(workspace.panels[workspace.focused]));
   useEffect(() => setWindowTitle(`${baseName(focusedPath)} - Advance Explorer`), [focusedPath]);
+
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let live = true;
+    void listenForOutsideDrops().then((unlisten) => (live ? (stop = unlisten) : unlisten()));
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
 
   useEffect(() => {
     focusList(0);
@@ -220,6 +232,7 @@ function ExplorerApp({ start }: { start: Start }) {
             </ViewErrorBoundary>
           ))}
         </main>
+        <DragGhost />
         {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
         {transfer?.visible && (
           <TransferDialog
