@@ -1,0 +1,45 @@
+# Advance Explorer 구조
+
+> 요약은 [M202_Architecture_Summary.md](M202_Architecture_Summary.md). 기능 ID 는 [M205_PRD.md](M205_PRD.md).
+
+## 1. 세 층
+
+| 층 | 위치 | 원칙 |
+|---|---|---|
+| 화면 | `src/App.tsx`, `src/app/` | React. 디스크는 `FileSystem` 인터페이스로만 만진다 |
+| 로직 | `src/core/` | 화면·디스크 없이 테스트할 수 있는 순수 함수 (Vitest) |
+| 디스크 | `src-tauri/src/` | Rust 명령. 경로를 그대로 받는다 (탐색기라 범위 제한이 없다) |
+
+`src/core/fs/index.ts` 가 데스크톱이면 `tauriFs`, 브라우저면 `memoryFs` 를 고른다. 디스크를 바꾸는 기능을 더할 때는 `types.ts` 의 `FileSystem` 에 넣고 두 구현을 다 채운다.
+
+## 2. 상태
+
+- **작업 공간** (`core/workspace.ts`): 두 패널, 패널마다 탭 목록과 활성 탭, 탭마다 방문 기록(`history`, `index`). `App` 의 `useReducer(reduce)` 가 갖고 있다. 바뀔 때마다 `toSaved` 로 열린 폴더만 localStorage 에 저장하고, 시작할 때 `fromSaved` 로 복원한다(망가진 값은 기본값).
+- **설정** (`app/settings.ts`): 테마·숨김 파일·정렬.
+- **클립보드**: Ctrl+C/X 로 표시한 경로와 방식. 앱 안에서만 쓴다 (Windows 클립보드와 주고받기는 3단계).
+- **새로 고침 신호** (`refreshKey`): 파일 작업 뒤, F5, 창이 다시 활성화될 때 1씩 오르고, 모든 `FileList` 가 폴더를 다시 읽는다.
+- **선택** (`FileList`): 선택·커서·범위 기준점을 인덱스가 아니라 경로로 기억한다. 정렬·필터가 바뀌어도 같은 항목에 남는다. 새 폴더·붙여넣기·이름 바꾸기 뒤에는 `pending` 에 넣어 둔 경로를 다음 읽기 때 선택한다.
+
+## 3. 파일 작업 흐름
+
+1. `FileList` 가 `fs.copy / move / rename / trash / createDir` 를 부른다 (`attempt` 로 감싸 오류는 창으로 보여 주고, 끝나면 `refresh`).
+2. 데스크톱: `tauriFs` → `invoke` → `lib.rs` 명령 → `fs_ops.rs`. 느린 작업은 `spawn_blocking` 으로 다른 스레드에서 한다.
+3. 겹치는 이름은 Windows 처럼 `이름 (2).확장자` 를 붙인다 (`fs_ops::free_target`, `entries.freeName`).
+4. 이동은 `fs::rename`, 드라이브가 다르면 복사 뒤 원본 삭제. 폴더를 자기 안으로 넣는 것은 막는다.
+5. 삭제는 `trash` 크레이트로 휴지통에 보낸다.
+
+## 4. 끌어다 놓기
+
+- 파일: 행을 끌면 `application/x-advexp-paths` 로 경로 목록을 싣는다. 폴더 행 위에 놓으면 그 폴더로, 목록 빈 곳에 놓으면 그 패널의 폴더로. 기본은 이동, Ctrl 을 누르면 복사.
+- 탭: `application/x-advexp-tab` 으로 `{side, index}`. 탭 위에 놓으면 그 자리, 탭 줄 빈 곳이면 끝.
+- `tauri.conf.json` 의 `dragDropEnabled: false` 가 있어야 Windows WebView2 에서 HTML 끌어다 놓기가 동작한다 (대신 밖에서 끌어 들이기는 3단계에서 따로 만든다).
+
+## 5. 목록 그리기
+
+`@tanstack/react-virtual` 로 보이는 행만 그린다(행 높이 24px). 수만 개 항목 폴더에서도 DOM 이 수십 줄로 유지된다.
+
+## 6. 자동 업데이트
+
+- `app/updater.ts`: 시작 3초 뒤 `check()` → 새 버전이면 묻고 `downloadAndInstall()`. 설치 파일(NSIS, `passive`)이 앱을 닫고 바꾼 뒤 다시 켠다.
+- 포터블 exe 는 옆에 `uninstall.exe` 가 없어서 `is_portable` 이 참 → 업데이트하지 않는다.
+- 서명: 공개 키는 `tauri.conf.json`, 개인 키는 레포 Secrets. 서명이 맞지 않는 파일은 설치하지 않는다.

@@ -1,0 +1,167 @@
+import { samePath } from './fs/paths';
+
+/**
+ * The two panels and their folder tabs (PRD T-1..T-4), as pure state changes so they can
+ * be tested without a screen. Each tab keeps its own back/forward history.
+ */
+
+export interface TabState {
+  id: string;
+  /** Folders visited in this tab; `index` is the one shown. */
+  history: string[];
+  index: number;
+}
+
+export interface PanelState {
+  tabs: TabState[];
+  active: number;
+}
+
+export type Side = 0 | 1;
+
+export interface Workspace {
+  panels: [PanelState, PanelState];
+  /** The panel that keys, the sidebar and paste act on. */
+  focused: Side;
+  rightShown: boolean;
+}
+
+let nextId = 1;
+const newId = () => `t${Date.now().toString(36)}-${nextId++}`;
+
+export function newTab(path: string): TabState {
+  return { id: newId(), history: [path], index: 0 };
+}
+
+export const currentPath = (tab: TabState) => tab.history[tab.index];
+
+export const activeTab = (panel: PanelState) => panel.tabs[panel.active];
+
+export function createWorkspace(left: string[], right: string[], focused: Side = 0, rightShown = true): Workspace {
+  const panel = (paths: string[]): PanelState => ({ tabs: paths.map(newTab), active: 0 });
+  return { panels: [panel(left), panel(right)], focused, rightShown };
+}
+
+export type Action =
+  | { type: 'navigate'; side: Side; path: string }
+  | { type: 'back'; side: Side }
+  | { type: 'forward'; side: Side }
+  | { type: 'newTab'; side: Side; path: string }
+  | { type: 'closeTab'; side: Side; index: number }
+  | { type: 'selectTab'; side: Side; index: number }
+  | { type: 'moveTab'; from: Side; index: number; to: Side; toIndex: number }
+  | { type: 'focus'; side: Side }
+  | { type: 'toggleRight' }
+  | { type: 'replace'; workspace: Workspace };
+
+function withPanel(ws: Workspace, side: Side, change: (panel: PanelState) => PanelState): Workspace {
+  const panels: [PanelState, PanelState] = [...ws.panels];
+  panels[side] = change(panels[side]);
+  return { ...ws, panels };
+}
+
+function withActiveTab(ws: Workspace, side: Side, change: (tab: TabState) => TabState): Workspace {
+  return withPanel(ws, side, (panel) => ({
+    ...panel,
+    tabs: panel.tabs.map((t, i) => (i === panel.active ? change(t) : t)),
+  }));
+}
+
+export function reduce(ws: Workspace, action: Action): Workspace {
+  switch (action.type) {
+    case 'navigate':
+      return withActiveTab({ ...ws, focused: action.side }, action.side, (tab) => {
+        if (samePath(currentPath(tab), action.path)) return tab;
+        const history = [...tab.history.slice(0, tab.index + 1), action.path];
+        return { ...tab, history, index: history.length - 1 };
+      });
+    case 'back':
+      return withActiveTab(ws, action.side, (tab) => ({ ...tab, index: Math.max(0, tab.index - 1) }));
+    case 'forward':
+      return withActiveTab(ws, action.side, (tab) => ({
+        ...tab,
+        index: Math.min(tab.history.length - 1, tab.index + 1),
+      }));
+    case 'newTab':
+      return withPanel({ ...ws, focused: action.side }, action.side, (panel) => ({
+        tabs: [...panel.tabs, newTab(action.path)],
+        active: panel.tabs.length,
+      }));
+    case 'closeTab':
+      return withPanel(ws, action.side, (panel) => {
+        // The last tab of a panel stays: a panel always shows a folder.
+        if (panel.tabs.length <= 1) return panel;
+        const tabs = panel.tabs.filter((_, i) => i !== action.index);
+        const active =
+          action.index < panel.active || panel.active >= tabs.length ? Math.max(0, panel.active - 1) : panel.active;
+        return { tabs, active };
+      });
+    case 'selectTab':
+      return withPanel({ ...ws, focused: action.side }, action.side, (panel) => ({
+        ...panel,
+        active: Math.min(Math.max(0, action.index), panel.tabs.length - 1),
+      }));
+    case 'moveTab': {
+      const { from, index, to } = action;
+      const source = ws.panels[from];
+      const tab = source.tabs[index];
+      if (!tab) return ws;
+      if (from === to) {
+        const tabs = source.tabs.filter((_, i) => i !== index);
+        const toIndex = Math.min(
+          Math.max(0, action.toIndex > index ? action.toIndex - 1 : action.toIndex),
+          tabs.length,
+        );
+        tabs.splice(toIndex, 0, tab);
+        return withPanel(ws, from, () => ({ tabs, active: toIndex }));
+      }
+      if (source.tabs.length <= 1) return ws;
+      let next = reduce(ws, { type: 'closeTab', side: from, index });
+      next = withPanel(next, to, (panel) => {
+        const tabs = [...panel.tabs];
+        const toIndex = Math.min(Math.max(0, action.toIndex), tabs.length);
+        tabs.splice(toIndex, 0, tab);
+        return { tabs, active: toIndex };
+      });
+      return { ...next, focused: to, rightShown: next.rightShown || to === 1 };
+    }
+    case 'focus':
+      return ws.focused === action.side ? ws : { ...ws, focused: action.side };
+    case 'toggleRight': {
+      const rightShown = !ws.rightShown;
+      return { ...ws, rightShown, focused: rightShown ? ws.focused : 0 };
+    }
+    case 'replace':
+      return action.workspace;
+  }
+}
+
+/** What is saved between runs: the open folders of each panel, not their histories. */
+export interface SavedWorkspace {
+  panels: { paths: string[]; active: number }[];
+  focused: Side;
+  rightShown: boolean;
+}
+
+export function toSaved(ws: Workspace): SavedWorkspace {
+  return {
+    panels: ws.panels.map((p) => ({ paths: p.tabs.map(currentPath), active: p.active })),
+    focused: ws.focused,
+    rightShown: ws.rightShown,
+  };
+}
+
+/** Rebuilds a saved workspace; anything malformed falls back to `fallback`. */
+export function fromSaved(saved: unknown, fallback: Workspace): Workspace {
+  const s = saved as Partial<SavedWorkspace> | null;
+  if (!s || !Array.isArray(s.panels) || s.panels.length !== 2) return fallback;
+  const panels = s.panels.map((p, i) => {
+    const paths = Array.isArray(p?.paths) ? p.paths.filter((x): x is string => typeof x === 'string' && !!x) : [];
+    if (!paths.length) return fallback.panels[i];
+    const active = Number.isInteger(p.active) ? Math.min(Math.max(0, p.active), paths.length - 1) : 0;
+    return { tabs: paths.map(newTab), active };
+  }) as [PanelState, PanelState];
+  const rightShown = s.rightShown !== false;
+  const focused: Side = s.focused === 1 && rightShown ? 1 : 0;
+  return { panels, focused, rightShown };
+}

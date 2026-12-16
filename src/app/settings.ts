@@ -1,0 +1,47 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { SortOrder } from '../core/entries';
+import type { ThemePref } from './theme';
+
+/** View settings kept between runs (PRD V-1..V-3). */
+export interface Settings {
+  theme: ThemePref;
+  showHidden: boolean;
+  sort: SortOrder;
+}
+
+export const DEFAULT_SETTINGS: Settings = { theme: 'system', showHidden: false, sort: { key: 'name', desc: false } };
+
+export const STORAGE = { settings: 'advexp.settings', workspace: 'advexp.workspace' } as const;
+
+export function loadJson(key: string): unknown {
+  try {
+    const text = localStorage.getItem(key);
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveJson(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage full or blocked: settings simply are not kept
+  }
+}
+
+function loadSettings(): Settings {
+  const s = (loadJson(STORAGE.settings) ?? {}) as Partial<Settings>;
+  const theme = s.theme === 'light' || s.theme === 'dark' ? s.theme : 'system';
+  const sortKeys = ['name', 'size', 'type', 'modified'];
+  const sort =
+    s.sort && sortKeys.includes(s.sort.key) ? { key: s.sort.key, desc: !!s.sort.desc } : DEFAULT_SETTINGS.sort;
+  return { theme, showHidden: s.showHidden === true, sort };
+}
+
+export function useSettings() {
+  const [settings, setSettings] = useState(loadSettings);
+  useEffect(() => saveJson(STORAGE.settings, settings), [settings]);
+  const update = useCallback((change: Partial<Settings>) => setSettings((s) => ({ ...s, ...change })), []);
+  return [settings, update] as const;
+}

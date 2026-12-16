@@ -1,0 +1,54 @@
+import { createContext, useContext, type Dispatch } from 'react';
+import type { FileSystem } from '../core/fs';
+import type { Action, Side, Workspace } from '../core/workspace';
+import type { Settings } from './settings';
+
+/** Files marked with Ctrl+C / Ctrl+X, pasted with Ctrl+V into any panel (PRD F-4). */
+export interface Clipboard {
+  mode: 'copy' | 'cut';
+  paths: string[];
+}
+
+export interface Explorer {
+  fs: FileSystem;
+  workspace: Workspace;
+  dispatch: Dispatch<Action>;
+  settings: Settings;
+  updateSettings: (change: Partial<Settings>) => void;
+  clipboard: Clipboard | null;
+  setClipboard: (clipboard: Clipboard | null) => void;
+  /** Changes whenever folder listings must be read again (after a file operation, F5, window focus). */
+  refreshKey: number;
+  refresh: () => void;
+}
+
+export const ExplorerContext = createContext<Explorer | null>(null);
+
+export function useExplorer(): Explorer {
+  const explorer = useContext(ExplorerContext);
+  if (!explorer) throw new Error('ExplorerContext missing');
+  return explorer;
+}
+
+/** Commands from the menu bar to the file list of a panel (it owns the selection). */
+export type ListCommand = 'newFolder' | 'paste' | 'rename' | 'delete' | 'selectAll';
+
+const COMMAND_EVENT = 'advexp:command';
+
+export function sendListCommand(side: Side, command: ListCommand) {
+  window.dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail: { side, command } }));
+}
+
+export function onListCommand(side: Side, handler: (command: ListCommand) => void): () => void {
+  const listener = (e: Event) => {
+    const { detail } = e as CustomEvent<{ side: Side; command: ListCommand }>;
+    if (detail.side === side) handler(detail.command);
+  };
+  window.addEventListener(COMMAND_EVENT, listener);
+  return () => window.removeEventListener(COMMAND_EVENT, listener);
+}
+
+/** Puts keyboard focus in a panel's file list. */
+export function focusList(side: Side) {
+  document.querySelector<HTMLElement>(`.file-list[data-side="${side}"]`)?.focus();
+}

@@ -1,0 +1,98 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/** Runs against the web build, which shows the in-memory demo drives (C:\, D:\). */
+
+const panel = (page: Page, side: 0 | 1) => page.locator(`.panel[data-side="${side}"]`);
+const list = (page: Page, side: 0 | 1) => page.locator(`.file-list[data-side="${side}"]`);
+const row = (page: Page, side: 0 | 1, name: string) =>
+  list(page, side).locator('.file-row', { has: page.locator(`.file-name:text-is("${name}")`) });
+
+test.beforeEach(async ({ page }) => {
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.goto('/');
+  await expect(row(page, 0, 'Users')).toBeVisible();
+});
+
+test('opens folders, goes back and up (F-1, T-1)', async ({ page }) => {
+  await row(page, 0, 'Users').dblclick();
+  await row(page, 0, 'demo').dblclick();
+  await expect(panel(page, 0).getByLabel('주소')).toHaveValue('C:\\Users\\demo');
+  await page.keyboard.press('Backspace');
+  await expect(panel(page, 0).getByLabel('주소')).toHaveValue('C:\\Users');
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(panel(page, 0).getByLabel('주소')).toHaveValue('C:\\');
+});
+
+test('typing a path in the address bar opens it', async ({ page }) => {
+  const address = panel(page, 1).getByLabel('주소');
+  await address.fill('c:/users/demo/documents');
+  await address.press('Enter');
+  await expect(row(page, 1, '보고서.docx')).toBeVisible();
+  // Numbers in names sort like Windows: 2 before 10.
+  const names = await list(page, 1).locator('.file-name').allTextContents();
+  expect(names.indexOf('회의록 2.txt')).toBeLessThan(names.indexOf('회의록 10.txt'));
+});
+
+test('new folder, rename, copy to the other panel and delete (F-2..F-6)', async ({ page }) => {
+  await list(page, 0).focus();
+  await page.keyboard.press('Control+Shift+N');
+  const input = page.getByLabel('새 이름');
+  await expect(input).toBeVisible();
+  await input.fill('작업');
+  await input.press('Enter');
+  await expect(row(page, 0, '작업')).toHaveAttribute('aria-selected', 'true');
+
+  await page.keyboard.press('F2');
+  await page.getByLabel('새 이름').fill('작업 2026');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 0, '작업 2026')).toBeVisible();
+
+  await page.keyboard.press('Control+C');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Control+V');
+  await expect(row(page, 1, '작업 2026')).toHaveAttribute('aria-selected', 'true');
+  await expect(row(page, 0, '작업 2026')).toBeVisible();
+
+  await page.keyboard.press('Delete');
+  await expect(row(page, 1, '작업 2026')).toHaveCount(0);
+});
+
+test('cut and paste moves the item', async ({ page }) => {
+  await row(page, 1, '백업').click();
+  await page.keyboard.press('Control+X');
+  await row(page, 0, 'Users').click();
+  await page.keyboard.press('Control+V');
+  await expect(row(page, 0, '백업')).toBeVisible();
+  await expect(row(page, 1, '백업')).toHaveCount(0);
+});
+
+test('name filter shows only matching items', async ({ page }) => {
+  await panel(page, 1).getByLabel('이름 필터').fill('프로');
+  await expect(list(page, 1).locator('.file-row')).toHaveCount(1);
+  await expect(panel(page, 1).locator('.panel-status')).toContainText('항목 1개');
+});
+
+test('tabs open, close and come back after a restart (T-2, T-4)', async ({ page }) => {
+  await list(page, 0).focus();
+  await page.keyboard.press('Control+T');
+  await row(page, 0, 'Windows').dblclick();
+  await expect(panel(page, 0).getByRole('tab')).toHaveCount(2);
+  await page.reload();
+  await expect(panel(page, 0).locator('.tab-label')).toHaveText(['C:', 'Windows']);
+  await expect(panel(page, 0).getByRole('tab', { selected: true }).locator('.tab-label')).toHaveText('Windows');
+  await list(page, 0).focus();
+  await page.keyboard.press('Control+W');
+  await expect(panel(page, 0).getByRole('tab')).toHaveCount(1);
+});
+
+test('hides the right panel and hidden files from the View menu (V-1, V-2)', async ({ page }) => {
+  await page.getByRole('button', { name: '보기' }).dispatchEvent('mousedown');
+  await page.getByRole('menuitem', { name: /오른쪽 패널 표시/ }).click();
+  await expect(panel(page, 1)).toHaveCount(0);
+
+  await row(page, 0, 'Users').dblclick();
+  await row(page, 0, 'demo').dblclick();
+  await expect(row(page, 0, '.config')).toHaveCount(0);
+  await page.keyboard.press('Control+H');
+  await expect(row(page, 0, '.config')).toBeVisible();
+});

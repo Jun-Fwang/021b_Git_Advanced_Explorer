@@ -1,0 +1,53 @@
+/** F1 / Help → 단축키: every key the explorer knows. */
+const SHORTCUTS: [string, string][] = [
+  ['Enter / 더블클릭', '열기'],
+  ['BackSpace, Alt+←', '뒤로'],
+  ['Alt+→', '앞으로'],
+  ['Alt+↑', '상위 폴더'],
+  ['Ctrl+L', '주소 칸으로'],
+  ['Ctrl+F', '이름 필터로'],
+  ['Tab', '반대쪽 패널로'],
+  ['Ctrl+T / Ctrl+W', '새 탭 / 탭 닫기'],
+  ['Ctrl+Tab', '다음 탭'],
+  ['Ctrl+D', '오른쪽 패널 표시'],
+  ['Ctrl+H', '숨김 파일 표시'],
+  ['Ctrl+C / Ctrl+X / Ctrl+V', '복사 / 잘라내기 / 붙여넣기'],
+  ['끌어다 놓기 (Ctrl 누르면 복사)', '이동'],
+  ['F2', '이름 바꾸기'],
+  ['Delete', '휴지통으로 삭제'],
+  ['Ctrl+Shift+N', '새 폴더'],
+  ['Ctrl+Shift+C', '전체 경로 복사'],
+  ['Ctrl+A', '모두 선택'],
+  ['F5', '새로 고침'],
+];
+
+export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="dialog-backdrop" onMouseDown={onClose}>
+      <div
+        className="dialog"
+        role="dialog"
+        aria-label="단축키"
+        onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === 'Escape' && onClose()}
+      >
+        <h2>단축키</h2>
+        <table>
+          <tbody>
+            {SHORTCUTS.map(([key, what]) => (
+              <tr key={key}>
+                <td>
+                  <kbd>{key}</kbd>
+                </td>
+                <td>{what}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <button autoFocus onClick={onClose}>
+          닫기
+        </button>
+      </div>
+    </div>
+  );
+}

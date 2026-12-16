@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { activeTab, createWorkspace, currentPath, fromSaved, reduce, toSaved, type Workspace } from './workspace';
+
+const paths = (ws: Workspace, side: 0 | 1) => ws.panels[side].tabs.map(currentPath);
+const shown = (ws: Workspace, side: 0 | 1) => currentPath(activeTab(ws.panels[side]));
+
+describe('workspace', () => {
+  const start = createWorkspace(['C:\\'], ['D:\\']);
+
+  it('keeps a history per tab, and going somewhere new drops the forward part', () => {
+    let ws = reduce(start, { type: 'navigate', side: 0, path: 'C:\\a' });
+    ws = reduce(ws, { type: 'navigate', side: 0, path: 'C:\\a\\b' });
+    ws = reduce(ws, { type: 'back', side: 0 });
+    expect(shown(ws, 0)).toBe('C:\\a');
+    ws = reduce(ws, { type: 'forward', side: 0 });
+    expect(shown(ws, 0)).toBe('C:\\a\\b');
+    ws = reduce(ws, { type: 'back', side: 0 });
+    ws = reduce(ws, { type: 'navigate', side: 0, path: 'C:\\c' });
+    ws = reduce(ws, { type: 'forward', side: 0 });
+    expect(shown(ws, 0)).toBe('C:\\c');
+    expect(shown(ws, 1)).toBe('D:\\');
+  });
+
+  it('opening the shown folder again adds no history', () => {
+    const ws = reduce(start, { type: 'navigate', side: 0, path: 'c:\\' });
+    expect(activeTab(ws.panels[0]).history).toHaveLength(1);
+  });
+
+  it('opens and closes tabs, never the last one', () => {
+    let ws = reduce(start, { type: 'newTab', side: 0, path: 'C:\\x' });
+    expect(paths(ws, 0)).toEqual(['C:\\', 'C:\\x']);
+    expect(ws.panels[0].active).toBe(1);
+    ws = reduce(ws, { type: 'closeTab', side: 0, index: 1 });
+    expect(paths(ws, 0)).toEqual(['C:\\']);
+    ws = reduce(ws, { type: 'closeTab', side: 0, index: 0 });
+    expect(paths(ws, 0)).toEqual(['C:\\']);
+  });
+
+  it('closing a tab before the active one keeps the same tab shown', () => {
+    let ws = createWorkspace(['A:\\', 'B:\\', 'C:\\'], ['D:\\']);
+    ws = reduce(ws, { type: 'selectTab', side: 0, index: 2 });
+    ws = reduce(ws, { type: 'closeTab', side: 0, index: 0 });
+    expect(shown(ws, 0)).toBe('C:\\');
+  });
+
+  it('moves a tab within a panel and to the other panel', () => {
+    let ws = createWorkspace(['A:\\', 'B:\\', 'C:\\'], ['D:\\']);
+    ws = reduce(ws, { type: 'moveTab', from: 0, index: 0, to: 0, toIndex: 3 });
+    expect(paths(ws, 0)).toEqual(['B:\\', 'C:\\', 'A:\\']);
+    ws = reduce(ws, { type: 'moveTab', from: 0, index: 1, to: 1, toIndex: 0 });
+    expect(paths(ws, 0)).toEqual(['B:\\', 'A:\\']);
+    expect(paths(ws, 1)).toEqual(['C:\\', 'D:\\']);
+    expect(ws.focused).toBe(1);
+    expect(shown(ws, 1)).toBe('C:\\');
+  });
+
+  it('does not move away the only tab of a panel', () => {
+    const ws = reduce(start, { type: 'moveTab', from: 0, index: 0, to: 1, toIndex: 0 });
+    expect(ws).toBe(start);
+  });
+
+  it('hiding the right panel moves focus to the left', () => {
+    let ws = reduce(start, { type: 'focus', side: 1 });
+    ws = reduce(ws, { type: 'toggleRight' });
+    expect(ws).toMatchObject({ rightShown: false, focused: 0 });
+  });
+
+  it('saves and restores the open folders, and ignores broken data', () => {
+    let ws = reduce(start, { type: 'newTab', side: 1, path: 'D:\\x' });
+    ws = reduce(ws, { type: 'toggleRight' });
+    const restored = fromSaved(JSON.parse(JSON.stringify(toSaved(ws))), start);
+    expect(paths(restored, 1)).toEqual(['D:\\', 'D:\\x']);
+    expect(restored.panels[1].active).toBe(1);
+    expect(restored.rightShown).toBe(false);
+    expect(fromSaved(null, start)).toBe(start);
+    expect(fromSaved({ panels: [{ paths: [] }, { paths: [5] }] }, start).panels).toEqual(start.panels);
+  });
+});

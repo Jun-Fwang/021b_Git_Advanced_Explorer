@@ -1,0 +1,52 @@
+name: Release
+
+# Pushing a version tag (e.g. v0.1.8) builds the Windows installer and publishes a
+# GitHub Release with: the installer (-setup.exe), its updater signature (.sig),
+# latest.json (what the app's auto update reads) and the portable exe.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Advance Explorer ${{ github.ref_name }}
+          releaseBody: 변경 내용은 M203_CHANGELOG.md를 참고하세요.
+          releaseDraft: false
+          includeUpdaterJson: true
+
+      # AdvanceExplorer_Run.bat looks for *_portable.exe
+      - name: Upload portable exe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          $name = "AdvanceExplorer_${v}_x64_portable.exe"
+          Copy-Item src-tauri/target/release/advance-explorer.exe $name
+          gh release upload '${{ github.ref_name }}' $name --clobber

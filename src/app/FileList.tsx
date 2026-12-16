@@ -1,0 +1,503 @@
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import {
+  extensionOf,
+  filterEntries,
+  formatBytes,
+  formatDate,
+  formatSize,
+  freeName,
+  sortEntries,
+  typeLabel,
+  type SortKey,
+} from '../core/entries';
+import { baseName, isWithin, parentPath, samePath, type FsEntry } from '../core/fs';
+import type { Side } from '../core/workspace';
+import { ContextMenu, type MenuItem } from './ContextMenu';
+import { focusList, onListCommand, useExplorer } from './context';
+import { confirmAction, errorText, showError } from './platform';
+
+const ROW_HEIGHT = 24;
+/** Paths dragged from a file list, so a drop can tell them from anything else. */
+export const DRAG_PATHS = 'application/x-advexp-paths';
+
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: 'name', label: '이름' },
+  { key: 'size', label: '크기' },
+  { key: 'type', label: '종류' },
+  { key: 'modified', label: '수정한 날짜' },
+];
+
+interface Props {
+  side: Side;
+  path: string;
+  filter: string;
+  focused: boolean;
+  onOpenFolder: (path: string) => void;
+  onOpenInNewTab: (path: string) => void;
+  onOpenInOtherPanel: (path: string) => void;
+}
+
+interface Listing {
+  path: string;
+  entries: FsEntry[] | null;
+  error: string | null;
+}
+
+/** What to select once the folder is read again (new folder, pasted or renamed items). */
+interface PendingSelect {
+  paths: string[];
+  rename: boolean;
+}
+
+/** The files of one folder: sortable columns, selection, keys, drag and drop, right-click menu (PRD F-1..F-8). */
+export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNewTab, onOpenInOtherPanel }: Props) {
+  const { fs, settings, updateSettings, clipboard, setClipboard, refreshKey, refresh, dispatch, workspace } =
+    useExplorer();
+  const [listing, setListing] = useState<Listing>({ path: '', entries: null, error: null });
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // Cursor and range anchor are kept by path, so they stay on their item when the list re-sorts.
+  const [cursorPath, setCursorPath] = useState<string | null>(null);
+  const [anchorPath, setAnchorPath] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const pending = useRef<PendingSelect | null>(null);
+  /** The folder whose entries are shown, to tell a refresh from opening another folder. */
+  const shownPath = useRef<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const typeAhead = useRef({ text: '', at: 0 });
+
+  useEffect(() => {
+    let live = true;
+    fs.listDir(path).then(
+      (entries) => {
+        if (!live) return;
+        const sameFolder = shownPath.current !== null && samePath(shownPath.current, path);
+        shownPath.current = path;
+        const want = pending.current;
+        pending.current = null;
+        const exists = new Set(entries.map((e) => e.path.toLowerCase()));
+        const present = (paths: Iterable<string>) => [...paths].filter((p) => exists.has(p.toLowerCase()));
+        if (want) {
+          const paths = present(want.paths);
+          setSelected(new Set(paths));
+          setCursorPath(paths[0] ?? null);
+          setAnchorPath(paths[0] ?? null);
+          if (want.rename && paths.length === 1) setRenaming(paths[0]);
+        } else if (sameFolder) {
+          setSelected((old) => new Set(present(old)));
+        } else {
+          setSelected(new Set());
+          setCursorPath(null);
+          setAnchorPath(null);
+          scrollRef.current?.scrollTo({ top: 0 });
+        }
+        setListing({ path, entries, error: null });
+      },
+      (e) => {
+        if (!live) return;
+        shownPath.current = path;
+        setListing({ path, entries: null, error: errorText(e) });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [fs, path, refreshKey]);
+
+  const view = useMemo(
+    () => sortEntries(filterEntries(listing.entries ?? [], filter, settings.showHidden), settings.sort),
+    [listing.entries, filter, settings.showHidden, settings.sort],
+  );
+  const indexOf = (p: string | null) => (p ? view.findIndex((e) => e.path === p) : -1);
+  const cursor = Math.max(0, indexOf(cursorPath));
+  const anchor = Math.max(0, indexOf(anchorPath));
+
+  const virtualizer = useVirtualizer({
+    count: view.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 12,
+  });
+
+  const selection = () => view.filter((e) => selected.has(e.path));
+
+  function moveCursor(index: number, extend: boolean) {
+    if (!view.length) return;
+    const i = Math.max(0, Math.min(view.length - 1, index));
+    setCursorPath(view[i].path);
+    if (extend) {
+      const [a, b] = anchor < i ? [anchor, i] : [i, anchor];
+      setSelected(new Set(view.slice(a, b + 1).map((e) => e.path)));
+    } else {
+      setAnchorPath(view[i].path);
+      setSelected(new Set([view[i].path]));
+    }
+    virtualizer.scrollToIndex(i);
+  }
+
+  async function attempt(work: () => Promise<unknown>) {
+    try {
+      await work();
+    } catch (e) {
+      await showError(errorText(e));
+    } finally {
+      refresh();
+    }
+  }
+
+  function open(entry: FsEntry) {
+    if (entry.isDir) onOpenFolder(entry.path);
+    else void attempt(() => fs.open(entry.path));
+  }
+
+  function newFolder() {
+    const name = freeName('새 폴더', true, listing.entries?.map((e) => e.name) ?? []);
+    void attempt(async () => {
+      const created = await fs.createDir(path, name);
+      pending.current = { paths: [created], rename: true };
+    });
+  }
+
+  function paste(dest = path) {
+    if (!clipboard) return;
+    const { mode, paths } = clipboard;
+    void attempt(async () => {
+      const done = mode === 'copy' ? await fs.copy(paths, dest) : await fs.move(paths, dest);
+      if (mode === 'cut') setClipboard(null);
+      if (samePath(dest, path)) pending.current = { paths: done, rename: false };
+    });
+  }
+
+  async function trash(items: FsEntry[]) {
+    if (!items.length) return;
+    const what = items.length === 1 ? `'${items[0].name}'을(를)` : `${items.length}개 항목을`;
+    if (!(await confirmAction(`${what} 휴지통으로 보낼까요?`, '삭제'))) return;
+    await attempt(() => fs.trash(items.map((e) => e.path)));
+  }
+
+  function startRename() {
+    const entry = view[cursor];
+    if (entry && selected.has(entry.path)) setRenaming(entry.path);
+  }
+
+  function commitRename(entry: FsEntry, name: string) {
+    setRenaming(null);
+    setTimeout(() => focusList(side));
+    if (!name || name === entry.name) return;
+    void attempt(async () => {
+      const renamed = await fs.rename(entry.path, name);
+      pending.current = { paths: [renamed], rename: false };
+      // A renamed folder that a tab shows would point nowhere: open the new name there.
+      workspace.panels.forEach((panel, s) =>
+        panel.tabs.forEach((tab, i) => {
+          if (i === panel.active && samePath(tab.history[tab.index], entry.path)) {
+            dispatch({ type: 'navigate', side: s as Side, path: renamed });
+          }
+        }),
+      );
+    });
+  }
+
+  const copyPaths = (items: FsEntry[]) => void navigator.clipboard?.writeText(items.map((e) => e.path).join('\r\n'));
+
+  const mark = (mode: 'copy' | 'cut', items: FsEntry[]) => {
+    if (items.length) setClipboard({ mode, paths: items.map((e) => e.path) });
+  };
+
+  useEffect(() =>
+    onListCommand(side, (command) => {
+      if (command === 'newFolder') newFolder();
+      else if (command === 'paste') paste();
+      else if (command === 'rename') startRename();
+      else if (command === 'delete') void trash(selection());
+      else if (command === 'selectAll') setSelected(new Set(view.map((e) => e.path)));
+    }),
+  );
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (renaming) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key;
+    const page = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 240) / ROW_HEIGHT) - 1);
+    const handled = () => e.preventDefault();
+    if (key === 'ArrowDown') moveCursor(cursor + 1, e.shiftKey);
+    else if (key === 'ArrowUp') moveCursor(cursor - 1, e.shiftKey);
+    else if (key === 'PageDown') moveCursor(cursor + page, e.shiftKey);
+    else if (key === 'PageUp') moveCursor(cursor - page, e.shiftKey);
+    else if (key === 'Home') moveCursor(0, e.shiftKey);
+    else if (key === 'End') moveCursor(view.length - 1, e.shiftKey);
+    else if (key === 'Enter' && view[cursor]) open(view[cursor]);
+    else if (key === 'F2') startRename();
+    else if (key === 'Delete') void trash(selection());
+    else if (ctrl && e.shiftKey && key.toLowerCase() === 'n') newFolder();
+    else if (ctrl && e.shiftKey && key.toLowerCase() === 'c') copyPaths(selection());
+    else if (ctrl && key.toLowerCase() === 'a') setSelected(new Set(view.map((x) => x.path)));
+    else if (ctrl && key.toLowerCase() === 'c') mark('copy', selection());
+    else if (ctrl && key.toLowerCase() === 'x') mark('cut', selection());
+    else if (ctrl && key.toLowerCase() === 'v') paste();
+    else if (key === 'Tab' && !ctrl && workspace.rightShown) {
+      const other = (1 - side) as Side;
+      dispatch({ type: 'focus', side: other });
+      focusList(other);
+    } else if (key === 'Escape') setSelected(new Set());
+    else if (key.length === 1 && !ctrl && !e.altKey && key !== ' ') {
+      // Typing a name jumps to the first item that starts with it.
+      const now = Date.now();
+      const t = typeAhead.current;
+      t.text = now - t.at < 800 ? t.text + key.toLowerCase() : key.toLowerCase();
+      t.at = now;
+      const index = view.findIndex((x) => x.name.toLowerCase().startsWith(t.text));
+      if (index >= 0) moveCursor(index, false);
+      return;
+    } else return;
+    handled();
+  }
+
+  function onRowClick(e: MouseEvent, index: number) {
+    const entry = view[index];
+    setCursorPath(entry.path);
+    if (e.shiftKey) {
+      const [a, b] = anchor < index ? [anchor, index] : [index, anchor];
+      setSelected(new Set(view.slice(a, b + 1).map((x) => x.path)));
+      return;
+    }
+    setAnchorPath(entry.path);
+    if (e.ctrlKey || e.metaKey) {
+      const next = new Set(selected);
+      if (next.has(entry.path)) next.delete(entry.path);
+      else next.add(entry.path);
+      setSelected(next);
+    } else setSelected(new Set([entry.path]));
+  }
+
+  function onRowMenu(e: MouseEvent, index: number) {
+    e.preventDefault();
+    e.stopPropagation();
+    const entry = view[index];
+    let items = selection();
+    if (!selected.has(entry.path)) {
+      setSelected(new Set([entry.path]));
+      setCursorPath(entry.path);
+      setAnchorPath(entry.path);
+      items = [entry];
+    }
+    const one = items.length === 1 ? items[0] : null;
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: '열기', shortcut: 'Enter', disabled: !one, onClick: () => one && open(one) },
+        ...(one?.isDir
+          ? [
+              { label: '새 탭에서 열기', onClick: () => onOpenInNewTab(one.path) },
+              { label: '반대쪽 패널에서 열기', onClick: () => onOpenInOtherPanel(one.path) },
+            ]
+          : []),
+        'separator',
+        { label: '잘라내기', shortcut: 'Ctrl+X', onClick: () => mark('cut', items) },
+        { label: '복사', shortcut: 'Ctrl+C', onClick: () => mark('copy', items) },
+        {
+          label: one?.isDir ? '이 폴더에 붙여넣기' : '붙여넣기',
+          shortcut: one?.isDir ? undefined : 'Ctrl+V',
+          disabled: !clipboard,
+          onClick: () => paste(one?.isDir ? one.path : path),
+        },
+        'separator',
+        { label: '이름 바꾸기', shortcut: 'F2', disabled: !one, onClick: () => one && setRenaming(one.path) },
+        { label: '휴지통으로 삭제', shortcut: 'Delete', onClick: () => void trash(items) },
+        'separator',
+        { label: '전체 경로 복사', shortcut: 'Ctrl+Shift+C', onClick: () => copyPaths(items) },
+        {
+          label: 'Windows 탐색기에서 보기',
+          disabled: !one,
+          onClick: () => one && void attempt(() => fs.reveal(one.path)),
+        },
+      ],
+    });
+  }
+
+  function onBackgroundMenu(e: MouseEvent) {
+    e.preventDefault();
+    setSelected(new Set());
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: '새 폴더', shortcut: 'Ctrl+Shift+N', onClick: newFolder },
+        { label: '붙여넣기', shortcut: 'Ctrl+V', disabled: !clipboard, onClick: () => paste() },
+        'separator',
+        { label: '새로 고침', shortcut: 'F5', onClick: refresh },
+        { label: 'Windows 탐색기에서 열기', onClick: () => void attempt(() => fs.open(path)) },
+      ],
+    });
+  }
+
+  function onDragStart(e: DragEvent, index: number) {
+    const entry = view[index];
+    const items = selected.has(entry.path) ? selection() : [entry];
+    if (!selected.has(entry.path)) setSelected(new Set([entry.path]));
+    e.dataTransfer.setData(DRAG_PATHS, JSON.stringify(items.map((x) => x.path)));
+    e.dataTransfer.effectAllowed = 'copyMove';
+  }
+
+  /** Drop on a folder row puts the items in that folder; elsewhere in the list, in this folder. */
+  function dropHandlers(dest: string) {
+    return {
+      onDragOver: (e: DragEvent) => {
+        if (!e.dataTransfer.types.includes(DRAG_PATHS)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move';
+        setDropTarget(dest);
+      },
+      onDragLeave: () => setDropTarget(null),
+      onDrop: (e: DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setDropTarget(null);
+        const raw = e.dataTransfer.getData(DRAG_PATHS);
+        if (!raw) return;
+        const paths = (JSON.parse(raw) as string[]).filter((p) => !isWithin(dest, p));
+        const fromHere = paths.every((p) => samePath(parentPath(p) ?? '', dest));
+        if (!paths.length || (fromHere && !e.ctrlKey)) return;
+        void attempt(async () => {
+          const done = e.ctrlKey ? await fs.copy(paths, dest) : await fs.move(paths, dest);
+          if (samePath(dest, path)) pending.current = { paths: done, rename: false };
+        });
+      },
+    };
+  }
+
+  function sortBy(key: SortKey) {
+    const { sort } = settings;
+    updateSettings({ sort: { key, desc: sort.key === key ? !sort.desc : false } });
+  }
+
+  const cutPaths = useMemo(
+    () => new Set(clipboard?.mode === 'cut' ? clipboard.paths.map((p) => p.toLowerCase()) : []),
+    [clipboard],
+  );
+  const chosen = selection();
+  const chosenBytes = chosen.reduce((sum, e) => sum + e.size, 0);
+  const loading = !samePath(listing.path, path);
+
+  return (
+    <div className="file-list-wrap">
+      <div className="file-header" role="row">
+        {COLUMNS.map((c) => (
+          <button key={c.key} role="columnheader" className={`col-${c.key}`} onClick={() => sortBy(c.key)}>
+            {c.label}
+            {settings.sort.key === c.key && <span className="sort-mark">{settings.sort.desc ? '▼' : '▲'}</span>}
+          </button>
+        ))}
+      </div>
+      <div
+        ref={scrollRef}
+        className={`file-list${dropTarget === path ? ' drop-here' : ''}`}
+        data-side={side}
+        tabIndex={0}
+        role="grid"
+        aria-label={`${baseName(path)} 파일 목록`}
+        onKeyDown={onKeyDown}
+        onFocus={() => !focused && dispatch({ type: 'focus', side })}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) setSelected(new Set());
+        }}
+        onContextMenu={onBackgroundMenu}
+        {...dropHandlers(path)}
+      >
+        {listing.error && !loading && <div className="list-message error">{listing.error}</div>}
+        {listing.entries && !loading && view.length === 0 && (
+          <div className="list-message">{filter ? '이름이 맞는 항목이 없습니다.' : '빈 폴더입니다.'}</div>
+        )}
+        <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+          {virtualizer.getVirtualItems().map((row) => {
+            const entry = view[row.index];
+            const isSelected = selected.has(entry.path);
+            const classes = ['file-row'];
+            if (isSelected) classes.push('selected');
+            if (row.index === cursor && focused) classes.push('cursor');
+            if (entry.hidden) classes.push('hidden-item');
+            if (cutPaths.has(entry.path.toLowerCase())) classes.push('cut');
+            if (dropTarget === entry.path) classes.push('drop-here');
+            return (
+              <div
+                key={entry.path}
+                className={classes.join(' ')}
+                role="row"
+                aria-selected={isSelected}
+                draggable={renaming !== entry.path}
+                style={{ transform: `translateY(${row.start}px)`, height: ROW_HEIGHT }}
+                // A press on a selected item keeps the selection so several items can be dragged;
+                // a plain click (no drag) then selects that item alone.
+                onMouseDown={(e) => {
+                  if (e.button === 0 && (!isSelected || e.shiftKey || e.ctrlKey || e.metaKey)) onRowClick(e, row.index);
+                }}
+                onClick={(e) => {
+                  if (isSelected && !e.shiftKey && !e.ctrlKey && !e.metaKey) onRowClick(e, row.index);
+                }}
+                onDoubleClick={() => open(entry)}
+                onContextMenu={(e) => onRowMenu(e, row.index)}
+                onDragStart={(e) => onDragStart(e, row.index)}
+                {...(entry.isDir ? dropHandlers(entry.path) : {})}
+              >
+                <span className="col-name" title={entry.name}>
+                  <span className={`file-icon ${entry.isDir ? 'folder' : 'file'}`} data-ext={extensionOf(entry)} />
+                  {renaming === entry.path ? (
+                    <RenameInput entry={entry} onDone={(name) => commitRename(entry, name)} />
+                  ) : (
+                    <span className="file-name">{entry.name}</span>
+                  )}
+                </span>
+                <span className="col-size">{formatSize(entry)}</span>
+                <span className="col-type">{typeLabel(entry)}</span>
+                <span className="col-modified">{formatDate(entry.modified)}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="panel-status">
+        {listing.entries ? `항목 ${view.length}개` : loading ? '읽는 중…' : ''}
+        {chosen.length > 0 && ` · ${chosen.length}개 선택${chosenBytes ? ` (${formatBytes(chosenBytes)})` : ''}`}
+      </div>
+      {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+/** Inline name editor (F2): the name without its extension starts selected, like Windows. */
+function RenameInput({ entry, onDone }: { entry: FsEntry; onDone: (name: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    const input = ref.current;
+    if (!input) return;
+    input.focus();
+    const dot = entry.isDir ? -1 : entry.name.lastIndexOf('.');
+    input.setSelectionRange(0, dot > 0 ? dot : entry.name.length);
+  }, [entry]);
+  const finish = (name: string) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(name);
+  };
+  return (
+    <input
+      ref={ref}
+      className="rename-input"
+      defaultValue={entry.name}
+      aria-label="새 이름"
+      onMouseDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') finish(e.currentTarget.value.trim());
+        if (e.key === 'Escape') finish(entry.name);
+      }}
+      onBlur={(e) => finish(e.currentTarget.value.trim())}
+    />
+  );
+}
