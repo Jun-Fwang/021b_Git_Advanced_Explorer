@@ -35,7 +35,7 @@ export function useExplorer(): Explorer {
 }
 
 /** Commands from the menu bar to the file list of a panel (it owns the selection). */
-export type ListCommand = 'newFolder' | 'paste' | 'rename' | 'delete' | 'selectAll';
+export type ListCommand = 'newFolder' | 'paste' | 'rename' | 'delete' | 'selectAll' | 'foldAll' | 'unfoldAll';
 
 const COMMAND_EVENT = 'advexp:command';
 

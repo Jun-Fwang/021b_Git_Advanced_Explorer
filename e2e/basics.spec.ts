@@ -162,3 +162,35 @@ test('Ctrl+= / Ctrl+- / Ctrl+0 zoom the window and the level is kept (V-5)', asy
   await page.keyboard.press('Control+0');
   await expect.poll(zoom).toBe('');
 });
+
+test('folders unfold in place with the arrow, ←/→ and Ctrl+[ / Ctrl+] (F-20)', async ({ page }) => {
+  const twisty = (name: string) => row(page, 1, name).locator('.twisty');
+  await twisty('프로젝트').click();
+  await expect(row(page, 1, 'README.md')).toBeVisible();
+  await expect(panel(page, 1).getByLabel('주소')).toHaveValue('D:\\');
+  await expect(panel(page, 1).locator('.panel-status')).toContainText('항목 2개');
+
+  // → unfolds the selected folder, ← on an item goes to its folder, ← on the folder folds it.
+  await row(page, 1, 'src').click();
+  await page.keyboard.press('ArrowRight');
+  await expect(row(page, 1, 'main.ts')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(row(page, 1, 'main.ts')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(page, 1, 'src')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(page, 1, 'main.ts')).toHaveCount(0);
+
+  // A change inside an unfolded folder keeps it unfolded.
+  await row(page, 1, 'README.md').click();
+  await page.keyboard.press('Delete');
+  await expect(row(page, 1, 'README.md')).toHaveCount(0);
+  await expect(row(page, 1, '설계 검토.pdf')).toBeVisible();
+
+  // Ctrl+] unfolds one more level each press; Ctrl+[ folds everything.
+  await page.keyboard.press('Control+BracketRight');
+  await expect(row(page, 1, 'main.ts')).toBeVisible();
+  await page.keyboard.press('Control+BracketLeft');
+  await expect(row(page, 1, 'src')).toHaveCount(0);
+  await expect(row(page, 1, '프로젝트')).toBeVisible();
+});

@@ -442,6 +442,39 @@ button {
   gap: 6px;
 }
 
+/* The fold arrow before a folder (PRD F-20); files keep the same space so names line up. */
+.twisty {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 100%;
+  margin-right: -4px;
+}
+
+.twisty[role='button'] {
+  cursor: default;
+}
+
+.twisty[role='button']::before {
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--fg-muted);
+  content: '';
+  transition: transform 0.1s;
+}
+
+.twisty[role='button']:hover::before {
+  border-left-color: var(--accent);
+}
+
+.twisty.open::before {
+  transform: rotate(90deg);
+}
+
 .file-name {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -51,6 +51,8 @@ export function MenuBar({ version, onShowShortcuts }: Props) {
         checked: settings.showHidden,
         onClick: () => updateSettings({ showHidden: !settings.showHidden }),
       },
+      { label: '폴더 모두 접기', shortcut: 'Ctrl+[', onClick: () => sendListCommand(side, 'foldAll') },
+      { label: '폴더 한 단계 더 펼치기', shortcut: 'Ctrl+]', onClick: () => sendListCommand(side, 'unfoldAll') },
       'separator',
       ...THEMES.map((theme) => ({
         label: `테마: ${THEME_LABEL[theme]}`,

@@ -42,6 +42,29 @@ interface Listing {
   path: string;
   entries: FsEntry[] | null;
   error: string | null;
+  /** Folders unfolded in place (PRD F-20), by lower-case path, with what they hold. */
+  open: ReadonlyMap<string, FsEntry[]>;
+}
+
+/** A line of the list: an item of the folder, or of a folder unfolded under it. */
+interface Row {
+  entry: FsEntry;
+  depth: number;
+}
+
+/** "Unfold all" (Ctrl+]) opens at most this many folders at a time, one level per press. */
+const UNFOLD_AT_ONCE = 300;
+
+const key = (p: string) => p.toLowerCase();
+
+/** Reads the folders in `paths`; ones that cannot be read (gone, no access) are left out. */
+async function readFolders(fs: { listDir(p: string): Promise<FsEntry[]> }, paths: string[]) {
+  const read = await Promise.allSettled(paths.map((p) => fs.listDir(p)));
+  const found = new Map<string, FsEntry[]>();
+  read.forEach((r, i) => {
+    if (r.status === 'fulfilled') found.set(key(paths[i]), r.value);
+  });
+  return found;
 }
 
 /** What to select once the folder is read again (new folder, pasted or renamed items). */
@@ -65,7 +88,10 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     busy,
     runTransfer,
   } = useExplorer();
-  const [listing, setListing] = useState<Listing>({ path: '', entries: null, error: null });
+  const [listing, setListing] = useState<Listing>({ path: '', entries: null, error: null, open: new Map() });
+  /** The unfolded folders, read again when the folder is refreshed. */
+  const openRef = useRef(listing.open);
+  openRef.current = listing.open;
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   // Cursor and range anchor are kept by path, so they stay on their item when the list re-sorts.
   const [cursorPath, setCursorPath] = useState<string | null>(null);
@@ -83,14 +109,18 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
 
   useEffect(() => {
     let live = true;
+    const sameFolder = () => shownPath.current !== null && samePath(shownPath.current, path);
     fs.listDir(path).then(
-      (entries) => {
+      async (entries) => {
+        // A refresh reads the unfolded folders again; one that is gone folds away.
+        const unfolded = sameFolder() ? [...openRef.current.keys()] : [];
+        const open = unfolded.length ? await readFolders(fs, unfolded) : new Map<string, FsEntry[]>();
         if (!live) return;
-        const sameFolder = shownPath.current !== null && samePath(shownPath.current, path);
+        const same = sameFolder();
         shownPath.current = path;
         const want = pending.current;
         pending.current = null;
-        const exists = new Set(entries.map((e) => e.path.toLowerCase()));
+        const exists = new Set([...entries, ...[...open.values()].flat()].map((e) => key(e.path)));
         const present = (paths: Iterable<string>) => [...paths].filter((p) => exists.has(p.toLowerCase()));
         if (want) {
           const paths = present(want.paths);
@@ -98,7 +128,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
           setCursorPath(paths[0] ?? null);
           setAnchorPath(paths[0] ?? null);
           if (want.rename && paths.length === 1) setRenaming(paths[0]);
-        } else if (sameFolder) {
+        } else if (same) {
           setSelected((old) => new Set(present(old)));
         } else {
           setSelected(new Set());
@@ -106,7 +136,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
           setAnchorPath(null);
           scrollRef.current?.scrollTo({ top: 0 });
         }
-        setListing({ path, entries, error: null });
+        setListing({ path, entries, error: null, open });
       },
       async (e) => {
         if (!live) return;
@@ -128,7 +158,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         }
         if (!live) return;
         shownPath.current = path;
-        setListing({ path, entries: null, error: errorText(e) });
+        setListing({ path, entries: null, error: errorText(e), open: new Map() });
       },
     );
     return () => {
@@ -136,10 +166,24 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     };
   }, [fs, path, refreshKey, dispatch, side]);
 
-  const view = useMemo(
+  const top = useMemo(
     () => sortEntries(filterEntries(listing.entries ?? [], filter, settings.showHidden), settings.sort),
     [listing.entries, filter, settings.showHidden, settings.sort],
   );
+  // The name filter applies to the folder itself; unfolded folders show all they hold.
+  const rows = useMemo(() => {
+    const out: Row[] = [];
+    const add = (entries: FsEntry[], depth: number) => {
+      for (const entry of entries) {
+        out.push({ entry, depth });
+        const inside = entry.isDir ? listing.open.get(key(entry.path)) : undefined;
+        if (inside) add(sortEntries(filterEntries(inside, '', settings.showHidden), settings.sort), depth + 1);
+      }
+    };
+    add(top, 0);
+    return out;
+  }, [top, listing.open, settings.showHidden, settings.sort]);
+  const view = useMemo(() => rows.map((r) => r.entry), [rows]);
   const indexOf = (p: string | null) => (p ? view.findIndex((e) => e.path === p) : -1);
   const cursor = Math.max(0, indexOf(cursorPath));
   const anchor = Math.max(0, indexOf(anchorPath));
@@ -176,6 +220,42 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
       refresh();
     }
   }
+
+  const isOpen = (entry: FsEntry) => entry.isDir && listing.open.has(key(entry.path));
+
+  /** Shows what the folder holds under it, in place (PRD F-20). */
+  async function unfold(entry: FsEntry) {
+    const at = listing.path;
+    try {
+      const inside = await fs.listDir(entry.path);
+      setListing((l) => (samePath(l.path, at) ? { ...l, open: new Map(l.open).set(key(entry.path), inside) } : l));
+    } catch (e) {
+      await showError(errorText(e));
+    }
+  }
+
+  /** Folds the folder and every folder unfolded inside it. */
+  function fold(entry: FsEntry) {
+    setListing((l) => {
+      const open = new Map(l.open);
+      for (const p of open.keys()) if (isWithin(p, entry.path)) open.delete(p);
+      return { ...l, open };
+    });
+  }
+
+  /** Ctrl+]: unfolds every folder that shows, one more level each press, like 021. */
+  async function unfoldAll() {
+    const at = listing.path;
+    const folders = view.filter((e) => e.isDir && !listing.open.has(key(e.path))).slice(0, UNFOLD_AT_ONCE);
+    if (!folders.length) return;
+    const found = await readFolders(
+      fs,
+      folders.map((e) => e.path),
+    );
+    setListing((l) => (samePath(l.path, at) ? { ...l, open: new Map([...l.open, ...found]) } : l));
+  }
+
+  const foldAll = () => setListing((l) => ({ ...l, open: new Map() }));
 
   function open(entry: FsEntry) {
     if (entry.isDir) onOpenFolder(entry.path);
@@ -235,8 +315,19 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     void attempt(async () => {
       const renamed = await fs.rename(entry.path, name);
       pending.current = { paths: [renamed], rename: false };
-      // Tabs that show the folder, or a folder inside it, follow the new name.
-      if (entry.isDir) dispatch({ type: 'renamePath', from: entry.path, to: renamed });
+      // Tabs that show the folder, or a folder inside it, follow the new name; so does an unfolded one.
+      if (entry.isDir) {
+        dispatch({ type: 'renamePath', from: entry.path, to: renamed });
+        if (listing.open.has(key(entry.path))) {
+          const inside = await fs.listDir(renamed).catch(() => null);
+          setListing((l) => {
+            const open = new Map(l.open);
+            for (const p of open.keys()) if (isWithin(p, entry.path)) open.delete(p);
+            if (inside) open.set(key(renamed), inside);
+            return { ...l, open };
+          });
+        }
+      }
     });
   }
 
@@ -253,6 +344,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
       else if (command === 'rename') startRename();
       else if (command === 'delete') void trash(selection());
       else if (command === 'selectAll') setSelected(new Set(view.map((e) => e.path)));
+      else if (command === 'foldAll') foldAll();
+      else if (command === 'unfoldAll') void unfoldAll();
     }),
   );
 
@@ -269,6 +362,22 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     else if (key === 'Home') moveCursor(0, e.shiftKey);
     else if (key === 'End') moveCursor(view.length - 1, e.shiftKey);
     else if (key === 'Enter' && view[cursor]) open(view[cursor]);
+    else if (key === 'ArrowRight' && !e.altKey && view[cursor]) {
+      // Unfolds a folder; on an unfolded one, goes to what it holds.
+      const entry = view[cursor];
+      if (entry.isDir && !isOpen(entry)) void unfold(entry);
+      else if (rows[cursor + 1]?.depth > rows[cursor].depth) moveCursor(cursor + 1, false);
+    } else if (key === 'ArrowLeft' && !e.altKey && view[cursor]) {
+      // Folds an unfolded folder; otherwise goes to the folder the item is in.
+      const entry = view[cursor];
+      if (isOpen(entry)) fold(entry);
+      else if (rows[cursor].depth > 0) {
+        let i = cursor - 1;
+        while (i > 0 && rows[i].depth >= rows[cursor].depth) i--;
+        moveCursor(i, false);
+      }
+    } else if (ctrl && (e.code === 'BracketLeft' || key === '[')) foldAll();
+    else if (ctrl && (e.code === 'BracketRight' || key === ']')) void unfoldAll();
     else if (key === 'F2') startRename();
     else if (key === 'Delete') void trash(selection());
     else if (ctrl && e.shiftKey && key.toLowerCase() === 'n') newFolder();
@@ -452,7 +561,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         )}
         <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
           {virtualizer.getVirtualItems().map((row) => {
-            const entry = view[row.index];
+            const { entry, depth } = rows[row.index];
             const isSelected = selected.has(entry.path);
             const classes = ['file-row'];
             if (isSelected) classes.push('selected');
@@ -481,7 +590,27 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
                 onDragStart={(e) => onDragStart(e, row.index)}
                 {...(entry.isDir ? dropHandlers(entry.path) : {})}
               >
-                <span className="col-name" title={entry.name}>
+                <span className="col-name" title={entry.name} style={{ paddingLeft: 2 + depth * 16 }}>
+                  {entry.isDir ? (
+                    <span
+                      className={`twisty${isOpen(entry) ? ' open' : ''}`}
+                      role="button"
+                      aria-label={isOpen(entry) ? '접기' : '펼치기'}
+                      aria-expanded={isOpen(entry)}
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        onRowClick(e, row.index);
+                        if (isOpen(entry)) fold(entry);
+                        else void unfold(entry);
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                    />
+                  ) : (
+                    <span className="twisty" />
+                  )}
                   <span className={`file-icon ${entry.isDir ? 'folder' : 'file'}`} data-ext={extensionOf(entry)} />
                   {renaming === entry.path ? (
                     <RenameInput entry={entry} onDone={(name, byKey) => commitRename(entry, name, byKey)} />
@@ -498,7 +627,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         </div>
       </div>
       <div className="panel-status">
-        {listing.entries ? `항목 ${view.length}개` : loading ? '읽는 중…' : ''}
+        {listing.entries ? `항목 ${top.length}개` : loading ? '읽는 중…' : ''}
         {notice && samePath(notice.path, path) && ` · ${notice.text}`}
         {chosen.length > 0 && ` · ${chosen.length}개 선택${chosenBytes ? ` (${formatBytes(chosenBytes)})` : ''}`}
       </div>
