@@ -145,7 +145,11 @@ pub fn drives() -> Vec<Drive> {
 
 #[cfg(not(windows))]
 pub fn drives() -> Vec<Drive> {
-    vec![Drive { path: "/".into(), label: "/".into(), kind: "fixed" }]
+    vec![Drive {
+        path: "/".into(),
+        label: "/".into(),
+        kind: "fixed",
+    }]
 }
 
 pub fn home_dir() -> String {
@@ -160,7 +164,10 @@ pub fn check_name(name: &str) -> Result<(), String> {
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         return Err("이름을 입력하세요.".into());
     }
-    if let Some(c) = name.chars().find(|c| r#"\/:*?"<>|"#.contains(*c) || c.is_control()) {
+    if let Some(c) = name
+        .chars()
+        .find(|c| r#"\/:*?"<>|"#.contains(*c) || c.is_control())
+    {
         return Err(format!("이름에 쓸 수 없는 문자입니다: {c}"));
     }
     if name.ends_with('.') || name.ends_with(' ') {
@@ -207,7 +214,10 @@ pub fn rename(path: &Path, new_name: &str) -> Result<String, String> {
     check_name(new_name)?;
     let parent = path.parent().ok_or("드라이브는 이름을 바꿀 수 없습니다.")?;
     let target = parent.join(new_name);
-    let old_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let old_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     // Changing only the letter case is a rename of the same item, not a clash.
     if target.exists() && !old_name.eq_ignore_ascii_case(new_name) {
         return Err(format!("같은 이름이 이미 있습니다: {new_name}"));
@@ -251,14 +261,28 @@ fn cancelled() -> io::Error {
 /// as `AppData\Local\Application Data` (a junction to its own parent) would copy forever.
 struct Walker<'a> {
     progress: &'a mut dyn Progress,
+    /// Real paths of the folders being walked, outermost first.
     open: Vec<PathBuf>,
+    /// Real paths of the folders this copy made: a link into them would copy the copy as it grows.
+    made: Vec<PathBuf>,
 }
 
-impl Walker<'_> {
-    /// Enters `dir` unless it is already open; returns false for a loop.
+impl<'a> Walker<'a> {
+    fn new(progress: &'a mut dyn Progress) -> Self {
+        Walker {
+            progress,
+            open: Vec::new(),
+            made: Vec::new(),
+        }
+    }
+
+    /// Enters `dir` unless a folder link makes it a loop: `dir` is a folder being walked or one
+    /// above it, or lies inside what this copy made. Returns false to skip it.
     fn enter(&mut self, dir: &Path) -> io::Result<bool> {
         let real = fs::canonicalize(dir)?;
-        if self.open.contains(&real) {
+        if self.open.iter().any(|o| o.starts_with(&real))
+            || self.made.iter().any(|m| real.starts_with(m))
+        {
             return Ok(false);
         }
         self.open.push(real);
@@ -278,6 +302,7 @@ impl Walker<'_> {
             return Ok(());
         }
         let result = fs::create_dir(dst).and_then(|()| {
+            self.made.push(fs::canonicalize(dst)?);
             for item in fs::read_dir(src)? {
                 let item = item?;
                 self.copy(&item.path(), &dst.join(item.file_name()))?;
@@ -306,23 +331,36 @@ impl Walker<'_> {
 /// How many files a copy of `sources` goes through (for the progress bar).
 pub fn count_files(sources: &[PathBuf]) -> u64 {
     let mut silent = Silent;
-    let mut walker = Walker { progress: &mut silent, open: Vec::new() };
+    let mut walker = Walker::new(&mut silent);
     sources.iter().map(|s| walker.count(s)).sum()
 }
 
 fn item_name(src: &Path) -> Result<String, String> {
     src.file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .ok_or_else(|| format!("드라이브 전체는 복사·이동할 수 없습니다: {}", path_string(src)))
+        .ok_or_else(|| {
+            format!(
+                "드라이브 전체는 복사·이동할 수 없습니다: {}",
+                path_string(src)
+            )
+        })
 }
 
 fn describe(name: &str, e: io::Error) -> String {
-    if e.kind() == io::ErrorKind::Interrupted { CANCELLED.into() } else { format!("{name}: {e}") }
+    if e.kind() == io::ErrorKind::Interrupted {
+        CANCELLED.into()
+    } else {
+        format!("{name}: {e}")
+    }
 }
 
 /// Copies each source into `dest`; a taken name gets a number. Returns the new paths.
-pub fn copy_paths(sources: &[PathBuf], dest: &Path, progress: &mut dyn Progress) -> Result<Vec<String>, String> {
-    let mut walker = Walker { progress, open: Vec::new() };
+pub fn copy_paths(
+    sources: &[PathBuf],
+    dest: &Path,
+    progress: &mut dyn Progress,
+) -> Result<Vec<String>, String> {
+    let mut walker = Walker::new(progress);
     let mut out = Vec::new();
     for src in sources {
         let name = item_name(src)?;
@@ -338,12 +376,19 @@ pub fn copy_paths(sources: &[PathBuf], dest: &Path, progress: &mut dyn Progress)
 
 /// Moves each source into `dest` (copy + delete across drives). An item already in
 /// `dest` stays where it is. Returns the new paths.
-pub fn move_paths(sources: &[PathBuf], dest: &Path, progress: &mut dyn Progress) -> Result<Vec<String>, String> {
-    let mut walker = Walker { progress, open: Vec::new() };
+pub fn move_paths(
+    sources: &[PathBuf],
+    dest: &Path,
+    progress: &mut dyn Progress,
+) -> Result<Vec<String>, String> {
+    let mut walker = Walker::new(progress);
     let mut out = Vec::new();
     for src in sources {
         let name = item_name(src)?;
-        if src.parent().is_some_and(|p| is_within(p, dest) && is_within(dest, p)) {
+        if src
+            .parent()
+            .is_some_and(|p| is_within(p, dest) && is_within(dest, p))
+        {
             out.push(path_string(src));
             continue;
         }
@@ -360,8 +405,13 @@ pub fn move_paths(sources: &[PathBuf], dest: &Path, progress: &mut dyn Progress)
                 // A cancelled copy leaves the source as it was; only a finished copy removes it.
                 walker.copy(src, &target).map_err(|e| describe(&name, e))?;
                 // remove_dir_all removes links themselves, never what they point to.
-                let removed = if src.is_dir() { fs::remove_dir_all(src) } else { fs::remove_file(src) };
-                removed.map_err(|e| format!("{name}: 복사는 했지만 원본을 지우지 못했습니다 ({e})"))?;
+                let removed = if src.is_dir() {
+                    fs::remove_dir_all(src)
+                } else {
+                    fs::remove_file(src)
+                };
+                removed
+                    .map_err(|e| format!("{name}: 복사는 했지만 원본을 지우지 못했습니다 ({e})"))?;
             }
             Err(e) => return Err(format!("{name}: {e}")),
         }
@@ -396,11 +446,23 @@ mod tests {
         touch(&dir.path().join("a.txt"));
         touch(&dir.path().join("a (2).txt"));
         fs::create_dir(dir.path().join("f.d")).unwrap();
-        assert_eq!(free_target(dir.path(), "a.txt", false), dir.path().join("a (3).txt"));
-        assert_eq!(free_target(dir.path(), "b.txt", false), dir.path().join("b.txt"));
-        assert_eq!(free_target(dir.path(), "f.d", true), dir.path().join("f.d (2)"));
+        assert_eq!(
+            free_target(dir.path(), "a.txt", false),
+            dir.path().join("a (3).txt")
+        );
+        assert_eq!(
+            free_target(dir.path(), "b.txt", false),
+            dir.path().join("b.txt")
+        );
+        assert_eq!(
+            free_target(dir.path(), "f.d", true),
+            dir.path().join("f.d (2)")
+        );
         touch(&dir.path().join(".env"));
-        assert_eq!(free_target(dir.path(), ".env", false), dir.path().join(".env (2)"));
+        assert_eq!(
+            free_target(dir.path(), ".env", false),
+            dir.path().join(".env (2)")
+        );
     }
 
     #[test]
@@ -411,7 +473,13 @@ mod tests {
         touch(&src.join("sub").join("f.txt"));
         let out = copy_paths(&[src.clone()], dir.path(), &mut Silent).unwrap();
         assert_eq!(out, vec![path_string(&dir.path().join("src (2)"))]);
-        assert!(dir.path().join("src (2)").join("sub").join("f.txt").exists());
+        assert!(
+            dir.path()
+                .join("src (2)")
+                .join("sub")
+                .join("f.txt")
+                .exists()
+        );
         assert!(src.join("sub").join("f.txt").exists());
     }
 
@@ -429,7 +497,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("f.txt");
         touch(&f);
-        assert_eq!(move_paths(&[f.clone()], dir.path(), &mut Silent).unwrap(), vec![path_string(&f)]);
+        assert_eq!(
+            move_paths(&[f.clone()], dir.path(), &mut Silent).unwrap(),
+            vec![path_string(&f)]
+        );
         assert!(f.exists());
     }
 
@@ -457,7 +528,10 @@ mod tests {
         let mut entries = list_dir(dir.path()).unwrap();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         assert_eq!(entries.len(), 2);
-        assert_eq!((entries[0].name.as_str(), entries[0].size, entries[0].is_dir), ("a.txt", 5, false));
+        assert_eq!(
+            (entries[0].name.as_str(), entries[0].size, entries[0].is_dir),
+            ("a.txt", 5, false)
+        );
         assert!(entries[1].is_dir);
         assert!(entries[0].modified.is_some());
     }
@@ -503,10 +577,16 @@ mod tests {
         let to = dir.path().join("to");
         fs::create_dir(&to).unwrap();
         let mut stop = StopAfter { limit: 2, done: 0 };
-        assert_eq!(copy_paths(&[src.clone()], &to, &mut stop), Err(CANCELLED.to_string()));
+        assert_eq!(
+            copy_paths(&[src.clone()], &to, &mut stop),
+            Err(CANCELLED.to_string())
+        );
         assert_eq!(stop.done, 2);
         let mut stop = StopAfter { limit: 0, done: 0 };
-        assert_eq!(move_paths(&[src.clone()], &to, &mut stop), Err(CANCELLED.to_string()));
+        assert_eq!(
+            move_paths(&[src.clone()], &to, &mut stop),
+            Err(CANCELLED.to_string())
+        );
         assert!(src.exists());
     }
 
@@ -525,13 +605,66 @@ mod tests {
             .output()
             .unwrap();
         assert!(made.status.success(), "mklink /J failed");
-        assert!(list_dir(&src).unwrap().iter().any(|e| e.name == "loop" && e.is_dir));
+        assert!(
+            list_dir(&src)
+                .unwrap()
+                .iter()
+                .any(|e| e.name == "loop" && e.is_dir)
+        );
         assert_eq!(count_files(&[src.clone()]), 1);
         let to = dir.path().join("to");
         fs::create_dir(&to).unwrap();
         copy_paths(&[src.clone()], &to, &mut Silent).unwrap();
         assert!(to.join("src").join("f.txt").exists());
         assert!(!to.join("src").join("loop").exists());
+    }
+
+    fn junction(link: &Path, target: &Path) {
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "mklink /J failed");
+    }
+
+    /// A link to a folder above the copied one, which also holds the destination (found by using v0.1.0).
+    #[cfg(windows)]
+    #[test]
+    fn a_link_to_a_parent_holding_the_destination_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        let to = dir.path().join("to");
+        fs::create_dir_all(src.join("deep")).unwrap();
+        fs::create_dir(&to).unwrap();
+        touch(&src.join("deep").join("f.txt"));
+        junction(&src.join("deep").join("up"), dir.path());
+        assert_eq!(count_files(&[src.clone()]), 1);
+        copy_paths(&[src.clone()], &to, &mut Silent).unwrap();
+        assert!(to.join("src").join("deep").join("f.txt").exists());
+        assert!(!to.join("src").join("deep").join("up").exists());
+    }
+
+    /// A link to the destination folder: the copy must not copy itself as it grows.
+    #[cfg(windows)]
+    #[test]
+    fn a_link_to_the_destination_does_not_copy_the_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        let to = dir.path().join("to");
+        fs::create_dir(&src).unwrap();
+        fs::create_dir(&to).unwrap();
+        touch(&src.join("f.txt"));
+        touch(&to.join("old.txt"));
+        junction(&src.join("there"), &to);
+        copy_paths(&[src.clone()], &to, &mut Silent).unwrap();
+        let there = to.join("src").join("there");
+        assert!(
+            there.join("old.txt").exists(),
+            "the destination as it was is copied, like Windows Explorer"
+        );
+        assert!(!there.join("src").exists(), "but not the copy being made");
     }
 
     #[cfg(windows)]

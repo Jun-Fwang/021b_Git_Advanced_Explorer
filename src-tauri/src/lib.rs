@@ -11,8 +11,12 @@ use tauri_plugin_opener::OpenerExt;
 
 /// Runs file-system work off the main thread so a slow disk or a big copy
 /// does not freeze the window.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn paths(list: Vec<String>) -> Vec<PathBuf> {
@@ -81,15 +85,28 @@ impl fs_ops::Progress for ChannelProgress {
         // Thousands of small files a second would flood the window: about ten updates a second.
         if self.last.elapsed() >= Duration::from_millis(100) {
             self.last = Instant::now();
-            let current = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let _ = self.channel.send(TransferProgress { done: self.done, total: self.total, current });
+            let current = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let _ = self.channel.send(TransferProgress {
+                done: self.done,
+                total: self.total,
+                current,
+            });
         }
     }
 }
 
 fn progress(channel: Channel<TransferProgress>, flag: &CancelFlag) -> ChannelProgress {
     flag.0.store(false, Ordering::Relaxed);
-    ChannelProgress { channel, cancel: flag.0.clone(), done: 0, total: 0, last: Instant::now() }
+    ChannelProgress {
+        channel,
+        cancel: flag.0.clone(),
+        done: 0,
+        total: 0,
+        last: Instant::now(),
+    }
 }
 
 #[tauri::command]
@@ -133,13 +150,17 @@ async fn trash_paths(paths: Vec<String>) -> Result<(), String> {
 /// Opens a file with its default program (or a folder in Windows Explorer).
 #[tauri::command]
 fn open_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+    app.opener()
+        .open_path(path, None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 /// Shows the item selected in Windows Explorer.
 #[tauri::command]
 fn reveal_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|e| e.to_string())
 }
 
 /// Whether this is the portable exe rather than an installed copy. The installer leaves

@@ -33,6 +33,18 @@ test('typing a path in the address bar opens it', async ({ page }) => {
   expect(names.indexOf('회의록 2.txt')).toBeLessThan(names.indexOf('회의록 10.txt'));
 });
 
+test('a typed folder that is not there is an error and the panel stays', async ({ page }) => {
+  const shown: string[] = [];
+  page.on('dialog', (dialog) => void shown.push(dialog.message()));
+  const address = panel(page, 1).getByLabel('주소');
+  await address.fill('D:\\없는 폴더\\하위');
+  await address.press('Enter');
+  await expect.poll(() => shown.join()).toContain('폴더를 찾을 수 없습니다');
+  await address.blur();
+  await expect(address).toHaveValue('D:\\');
+  await expect(row(page, 1, '프로젝트')).toBeVisible();
+});
+
 test('new folder, rename, copy to the other panel and delete (F-2..F-6)', async ({ page }) => {
   await list(page, 0).focus();
   await page.keyboard.press('Control+Shift+N');
@@ -113,7 +125,7 @@ test('a tab whose folder was removed opens the nearest parent (T-6)', async ({ p
   await expect(row(page, 0, '프로젝트')).toHaveCount(0);
 
   await expect(panel(page, 1).getByLabel('주소')).toHaveValue('D:\\');
-  await expect(panel(page, 1).locator('.panel-status')).toContainText("'src' 폴더가 없어 상위 폴더를 열었습니다");
+  await expect(panel(page, 1).locator('.panel-status')).toContainText("'프로젝트' 폴더가 없어 상위 폴더를 열었습니다");
 });
 
 test('tabs follow a renamed folder (T-7)', async ({ page }) => {

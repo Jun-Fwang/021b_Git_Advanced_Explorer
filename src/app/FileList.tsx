@@ -113,11 +113,15 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         // A folder that is gone (deleted, moved, USB drive removed) opens its nearest existing
         // parent instead of an error; one that exists but cannot be read shows the error.
         if (!(await fs.isDir(path).catch(() => true))) {
+          let missing = path;
           let up = parentPath(path);
-          while (up && !(await fs.isDir(up).catch(() => false))) up = parentPath(up);
+          while (up && !(await fs.isDir(up).catch(() => false))) {
+            missing = up;
+            up = parentPath(up);
+          }
           if (!live) return;
           if (up) {
-            setNotice({ path: up, text: `'${baseName(path)}' 폴더가 없어 상위 폴더를 열었습니다.` });
+            setNotice({ path: up, text: `'${baseName(missing)}' 폴더가 없어 상위 폴더를 열었습니다.` });
             dispatch({ type: 'replaceCurrent', side, path: up });
             return;
           }

@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { normalizePath, parentPath } from '../core/fs';
 import { activeTab, currentPath, type Side } from '../core/workspace';
 import { focusList, useExplorer } from './context';
+import { showError } from './platform';
 import { FileList } from './FileList';
 import { TabBar } from './TabBar';
 
 /** One side of the window: tabs, navigation bar and the file list of the active tab (PRD T-1). */
 export function Panel({ side }: { side: Side }) {
-  const { workspace, dispatch, refresh } = useExplorer();
+  const { fs, workspace, dispatch, refresh } = useExplorer();
   const panel = workspace.panels[side];
   const tab = activeTab(panel);
   const path = currentPath(tab);
@@ -52,7 +53,12 @@ export function Panel({ side }: { side: Side }) {
         <AddressBar
           key={`${tab.id}:${path}`}
           path={path}
-          onSubmit={(to) => {
+          onSubmit={async (to) => {
+            // A typed folder that is not there stays an error, as in Windows Explorer (no quiet fallback).
+            if (!(await fs.isDir(to).catch(() => false))) {
+              await showError(`'${to}' 폴더를 찾을 수 없습니다. 주소를 확인해 주세요.`);
+              return;
+            }
             go(to);
             focusList(side);
           }}
@@ -99,13 +105,22 @@ function AddressBar({ path, onSubmit }: { path: string; onSubmit: (path: string)
       aria-label="주소"
       spellCheck={false}
       value={text}
+      title={path}
+      // A long path shows its end, the folder that is open, as in Windows Explorer.
+      ref={(el) => {
+        if (el && document.activeElement !== el) el.scrollLeft = el.scrollWidth;
+      }}
       onChange={(e) => setText(e.target.value)}
       onFocus={(e) => e.currentTarget.select()}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && text.trim()) onSubmit(normalizePath(text));
         if (e.key === 'Escape') setText(path);
       }}
-      onBlur={() => setText(path)}
+      onBlur={(e) => {
+        setText(path);
+        const el = e.currentTarget;
+        requestAnimationFrame(() => (el.scrollLeft = el.scrollWidth));
+      }}
     />
   );
 }
