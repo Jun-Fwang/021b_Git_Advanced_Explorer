@@ -75,4 +75,23 @@ describe('workspace', () => {
     expect(fromSaved(null, start)).toBe(start);
     expect(fromSaved({ panels: [{ paths: [] }, { paths: [5] }] }, start).panels).toEqual(start.panels);
   });
+
+  it('tabs follow a renamed or moved folder, and folders inside it', () => {
+    let ws = createWorkspace(['C:\\a\\b', 'C:\\ab'], ['C:\\A']);
+    ws = reduce(ws, { type: 'navigate', side: 1, path: 'D:\\' });
+    ws = reduce(ws, { type: 'renamePath', from: 'C:\\a', to: 'E:\\x' });
+    expect(paths(ws, 0)).toEqual(['E:\\x\\b', 'C:\\ab']);
+    expect(activeTab(ws.panels[1]).history).toEqual(['E:\\x', 'D:\\']);
+  });
+
+  it('a removed folder is replaced in place, without a history step', () => {
+    let ws = reduce(start, { type: 'navigate', side: 0, path: 'C:\\gone' });
+    ws = reduce(ws, { type: 'replaceCurrent', side: 0, path: 'C:\\' });
+    expect(activeTab(ws.panels[0]).history).toEqual(['C:\\']);
+    ws = reduce(ws, { type: 'navigate', side: 0, path: 'C:\\a' });
+    ws = reduce(ws, { type: 'navigate', side: 0, path: 'C:\\a\\gone' });
+    ws = reduce(ws, { type: 'replaceCurrent', side: 0, path: 'C:\\b' });
+    expect(activeTab(ws.panels[0]).history).toEqual(['C:\\', 'C:\\a', 'C:\\b']);
+    expect(shown(ws, 0)).toBe('C:\\b');
+  });
 });

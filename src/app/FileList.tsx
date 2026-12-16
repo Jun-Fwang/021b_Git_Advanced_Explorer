@@ -11,7 +11,7 @@ import {
   typeLabel,
   type SortKey,
 } from '../core/entries';
-import { baseName, isWithin, parentPath, samePath, type FsEntry } from '../core/fs';
+import { baseName, CANCELLED, isWithin, parentPath, samePath, type FsEntry } from '../core/fs';
 import type { Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { focusList, onListCommand, useExplorer } from './context';
@@ -52,8 +52,19 @@ interface PendingSelect {
 
 /** The files of one folder: sortable columns, selection, keys, drag and drop, right-click menu (PRD F-1..F-8). */
 export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNewTab, onOpenInOtherPanel }: Props) {
-  const { fs, settings, updateSettings, clipboard, setClipboard, refreshKey, refresh, dispatch, workspace } =
-    useExplorer();
+  const {
+    fs,
+    settings,
+    updateSettings,
+    clipboard,
+    setClipboard,
+    refreshKey,
+    refresh,
+    dispatch,
+    workspace,
+    busy,
+    runTransfer,
+  } = useExplorer();
   const [listing, setListing] = useState<Listing>({ path: '', entries: null, error: null });
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   // Cursor and range anchor are kept by path, so they stay on their item when the list re-sorts.
@@ -62,6 +73,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  /** A note in the status bar about the folder `path` (e.g. why it was opened instead of another). */
+  const [notice, setNotice] = useState<{ path: string; text: string } | null>(null);
   const pending = useRef<PendingSelect | null>(null);
   /** The folder whose entries are shown, to tell a refresh from opening another folder. */
   const shownPath = useRef<string | null>(null);
@@ -95,7 +108,20 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         }
         setListing({ path, entries, error: null });
       },
-      (e) => {
+      async (e) => {
+        if (!live) return;
+        // A folder that is gone (deleted, moved, USB drive removed) opens its nearest existing
+        // parent instead of an error; one that exists but cannot be read shows the error.
+        if (!(await fs.isDir(path).catch(() => true))) {
+          let up = parentPath(path);
+          while (up && !(await fs.isDir(up).catch(() => false))) up = parentPath(up);
+          if (!live) return;
+          if (up) {
+            setNotice({ path: up, text: `'${baseName(path)}' 폴더가 없어 상위 폴더를 열었습니다.` });
+            dispatch({ type: 'replaceCurrent', side, path: up });
+            return;
+          }
+        }
         if (!live) return;
         shownPath.current = path;
         setListing({ path, entries: null, error: errorText(e) });
@@ -104,7 +130,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     return () => {
       live = false;
     };
-  }, [fs, path, refreshKey]);
+  }, [fs, path, refreshKey, dispatch, side]);
 
   const view = useMemo(
     () => sortEntries(filterEntries(listing.entries ?? [], filter, settings.showHidden), settings.sort),
@@ -141,7 +167,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     try {
       await work();
     } catch (e) {
-      await showError(errorText(e));
+      if (errorText(e) !== CANCELLED) await showError(errorText(e));
     } finally {
       refresh();
     }
@@ -160,13 +186,27 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     });
   }
 
+  /** Copies or moves with the progress window; moved folders keep their tabs (PRD F-19, T-4). */
+  async function transfer(mode: 'copy' | 'move', paths: string[], dest: string) {
+    const what = paths.length === 1 ? `'${baseName(paths[0])}'` : `${paths.length}개 항목`;
+    const label = `${what}을(를) ${baseName(dest)}(으)로 ${mode === 'copy' ? '복사' : '이동'}하는 중`;
+    const done = await runTransfer(label, (onProgress) =>
+      mode === 'copy' ? fs.copy(paths, dest, onProgress) : fs.move(paths, dest, onProgress),
+    ).finally(() => setTimeout(() => focusList(side)));
+    if (mode === 'move') {
+      paths.forEach((from, i) => {
+        if (done[i] && !samePath(from, done[i])) dispatch({ type: 'renamePath', from, to: done[i] });
+      });
+    }
+    if (samePath(dest, path)) pending.current = { paths: done, rename: false };
+  }
+
   function paste(dest = path) {
     if (!clipboard) return;
     const { mode, paths } = clipboard;
     void attempt(async () => {
-      const done = mode === 'copy' ? await fs.copy(paths, dest) : await fs.move(paths, dest);
+      await transfer(mode === 'copy' ? 'copy' : 'move', paths, dest);
       if (mode === 'cut') setClipboard(null);
-      if (samePath(dest, path)) pending.current = { paths: done, rename: false };
     });
   }
 
@@ -189,14 +229,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     void attempt(async () => {
       const renamed = await fs.rename(entry.path, name);
       pending.current = { paths: [renamed], rename: false };
-      // A renamed folder that a tab shows would point nowhere: open the new name there.
-      workspace.panels.forEach((panel, s) =>
-        panel.tabs.forEach((tab, i) => {
-          if (i === panel.active && samePath(tab.history[tab.index], entry.path)) {
-            dispatch({ type: 'navigate', side: s as Side, path: renamed });
-          }
-        }),
-      );
+      // Tabs that show the folder, or a folder inside it, follow the new name.
+      if (entry.isDir) dispatch({ type: 'renamePath', from: entry.path, to: renamed });
     });
   }
 
@@ -217,7 +251,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
   );
 
   function onKeyDown(e: KeyboardEvent) {
-    if (renaming) return;
+    if (renaming || busy) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key;
     const page = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 240) / ROW_HEIGHT) - 1);
@@ -362,10 +396,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         const paths = (JSON.parse(raw) as string[]).filter((p) => !isWithin(dest, p));
         const fromHere = paths.every((p) => samePath(parentPath(p) ?? '', dest));
         if (!paths.length || (fromHere && !e.ctrlKey)) return;
-        void attempt(async () => {
-          const done = e.ctrlKey ? await fs.copy(paths, dest) : await fs.move(paths, dest);
-          if (samePath(dest, path)) pending.current = { paths: done, rename: false };
-        });
+        const mode = e.ctrlKey ? 'copy' : 'move';
+        void attempt(() => transfer(mode, paths, dest));
       },
     };
   }
@@ -461,6 +493,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
       </div>
       <div className="panel-status">
         {listing.entries ? `항목 ${view.length}개` : loading ? '읽는 중…' : ''}
+        {notice && samePath(notice.path, path) && ` · ${notice.text}`}
         {chosen.length > 0 && ` · ${chosen.length}개 선택${chosenBytes ? ` (${formatBytes(chosenBytes)})` : ''}`}
       </div>
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}

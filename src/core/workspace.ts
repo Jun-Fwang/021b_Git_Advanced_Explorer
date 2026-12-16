@@ -1,4 +1,4 @@
-import { samePath } from './fs/paths';
+import { isWithin, samePath } from './fs/paths';
 
 /**
  * The two panels and their folder tabs (PRD T-1..T-4), as pure state changes so they can
@@ -50,9 +50,18 @@ export type Action =
   | { type: 'closeTab'; side: Side; index: number }
   | { type: 'selectTab'; side: Side; index: number }
   | { type: 'moveTab'; from: Side; index: number; to: Side; toIndex: number }
+  | { type: 'replaceCurrent'; side: Side; path: string }
+  | { type: 'renamePath'; from: string; to: string }
   | { type: 'focus'; side: Side }
   | { type: 'toggleRight' }
   | { type: 'replace'; workspace: Workspace };
+
+/** `C:\a\b` with `C:\a` renamed to `C:\x` is `C:\x\b`; paths outside `from` stay. */
+export function rebasePath(path: string, from: string, to: string): string {
+  if (!isWithin(path, from)) return path;
+  const rest = path.slice(from.replace(/\\$/, '').length);
+  return to.replace(/\\$/, '') + rest;
+}
 
 function withPanel(ws: Workspace, side: Side, change: (panel: PanelState) => PanelState): Workspace {
   const panels: [PanelState, PanelState] = [...ws.panels];
@@ -124,6 +133,24 @@ export function reduce(ws: Workspace, action: Action): Workspace {
         return { tabs, active: toIndex };
       });
       return { ...next, focused: to, rightShown: next.rightShown || to === 1 };
+    }
+    case 'replaceCurrent':
+      // The shown folder is gone: show `path` instead, without a new history step.
+      return withActiveTab(ws, action.side, (tab) => {
+        // Going back would show the same folder twice: drop the step instead.
+        if (tab.index > 0 && samePath(tab.history[tab.index - 1], action.path)) {
+          return { ...tab, history: tab.history.filter((_, i) => i !== tab.index), index: tab.index - 1 };
+        }
+        return { ...tab, history: tab.history.map((p, i) => (i === tab.index ? action.path : p)) };
+      });
+    case 'renamePath': {
+      // A folder was renamed or moved: every tab that shows it, or a folder inside it, follows.
+      const follow = (tab: TabState): TabState => {
+        const history = tab.history.map((p) => rebasePath(p, action.from, action.to));
+        return history.every((p, i) => p === tab.history[i]) ? tab : { ...tab, history };
+      };
+      const panels = ws.panels.map((panel) => ({ ...panel, tabs: panel.tabs.map(follow) })) as [PanelState, PanelState];
+      return { ...ws, panels };
     }
     case 'focus':
       return ws.focused === action.side ? ws : { ...ws, focused: action.side };

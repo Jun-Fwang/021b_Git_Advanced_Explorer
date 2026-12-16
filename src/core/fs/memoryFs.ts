@@ -1,6 +1,6 @@
 import { freeName } from '../entries';
 import { isWithin, joinPath, normalizePath, parentPath } from './paths';
-import type { FileSystem, FsEntry } from './types';
+import type { Drive, FileSystem, FsEntry } from './types';
 
 /**
  * An in-memory disk for the browser build (`pnpm dev`) and the e2e tests: the same
@@ -21,14 +21,18 @@ export type TreeSpec = { [name: string]: TreeSpec | number };
 
 const DEMO_TIME = Date.UTC(2026, 11, 1, 3, 0);
 
+/** Demo items with the Windows hidden attribute (a leading dot does not hide, as on Windows). */
+const HIDDEN = new Set(['appdata', 'desktop.ini']);
+const hidden = (name: string) => HIDDEN.has(name.toLowerCase());
+
 function build(name: string, spec: TreeSpec | number, time: number): MemoryNode {
-  if (typeof spec === 'number') return { name, isDir: false, size: spec, modified: time, hidden: name.startsWith('.') };
+  if (typeof spec === 'number') return { name, isDir: false, size: spec, modified: time, hidden: hidden(name) };
   return {
     name,
     isDir: true,
     size: 0,
     modified: time,
-    hidden: name.startsWith('.'),
+    hidden: hidden(name),
     children: Object.entries(spec).map(([n, s], i) => build(n, s, time + i * 60_000)),
   };
 }
@@ -42,6 +46,8 @@ export const demoDrives: Record<string, TreeSpec> = {
         Downloads: { 'setup.zip': 5_400_000, '사진.png': 320_000 },
         Pictures: {},
         '.config': { 'settings.json': 120 },
+        AppData: { Local: {}, Roaming: {} },
+        'desktop.ini': 280,
       },
     },
     Windows: { 'notepad.exe': 360_000 },
@@ -53,6 +59,8 @@ export const demoDrives: Record<string, TreeSpec> = {
 };
 
 class FsError extends Error {}
+
+const DEMO_LABELS: Record<string, string> = { 'D:\\': '자료' };
 
 export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, home = 'C:\\Users\\demo'): FileSystem {
   const roots = new Map(
@@ -131,7 +139,15 @@ export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, ho
           hidden: !!c.hidden,
         })),
       ),
-    drives: () => run(() => [...roots.values()].map((r) => r.name)),
+    drives: () =>
+      run(() =>
+        [...roots.values()].map((r): Drive => ({
+          path: r.name,
+          label: DEMO_LABELS[r.name] ?? '로컬 디스크',
+          kind: 'fixed',
+        })),
+      ),
+    isDir: (path) => run(() => !!find(path)?.isDir),
     homeDir: () => run(() => home),
     createDir: (parent, name) =>
       run(() => {
@@ -158,6 +174,7 @@ export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, ho
       }),
     copy: (sources, dest) => run(() => transfer(sources, dest, true)),
     move: (sources, dest) => run(() => transfer(sources, dest, false)),
+    cancelTransfer: () => Promise.resolve(),
     trash: (paths) =>
       run(() => {
         for (const p of paths) detach(p);

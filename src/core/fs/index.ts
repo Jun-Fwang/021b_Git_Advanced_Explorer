@@ -3,7 +3,8 @@ import { createMemoryFs } from './memoryFs';
 import { tauriFs } from './tauriFs';
 import type { FileSystem } from './types';
 
-export type { FileSystem, FsEntry } from './types';
+export type { Drive, FileSystem, FsEntry, TransferProgress } from './types';
+export { CANCELLED } from './types';
 export * from './paths';
 
 /** True when running as the desktop app (real disk access). */

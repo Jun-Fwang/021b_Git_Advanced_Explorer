@@ -7,9 +7,27 @@ export interface FsEntry {
   size: number;
   /** Milliseconds since 1970, or null when unknown. */
   modified: number | null;
-  /** Hidden or system item (or a dot-file). */
+  /** Has the Windows hidden or system attribute (a leading dot does not hide). */
   hidden: boolean;
 }
+
+export interface Drive {
+  /** `C:\` */
+  path: string;
+  /** The volume name, or a name for the kind of drive ("로컬 디스크", "USB 드라이브"…). */
+  label: string;
+  kind: 'fixed' | 'removable' | 'network' | 'cdrom';
+}
+
+/** Progress of a copy or move (PRD F-19). `total` is 0 when unknown (a move). */
+export interface TransferProgress {
+  done: number;
+  total: number;
+  current: string;
+}
+
+/** Error message of a copy or move the user cancelled: not shown as an error. */
+export const CANCELLED = '취소했습니다.';
 
 /**
  * Everything the explorer does to the disk. The desktop app uses the real disk
@@ -18,16 +36,20 @@ export interface FsEntry {
  */
 export interface FileSystem {
   listDir(path: string): Promise<FsEntry[]>;
-  drives(): Promise<string[]>;
+  drives(): Promise<Drive[]>;
+  /** Whether the folder exists (to tell a removed folder from one that cannot be read). */
+  isDir(path: string): Promise<boolean>;
   homeDir(): Promise<string>;
   /** Creates `parent\name` and returns its path; fails when the name is taken. */
   createDir(parent: string, name: string): Promise<string>;
   /** Renames in place and returns the new path. */
   rename(path: string, newName: string): Promise<string>;
   /** Copies into `dest` (a taken name gets " (2)"); returns the new paths. */
-  copy(sources: string[], dest: string): Promise<string[]>;
+  copy(sources: string[], dest: string, onProgress?: (p: TransferProgress) => void): Promise<string[]>;
   /** Moves into `dest`; returns the new paths. */
-  move(sources: string[], dest: string): Promise<string[]>;
+  move(sources: string[], dest: string, onProgress?: (p: TransferProgress) => void): Promise<string[]>;
+  /** Stops the running copy or move; it then fails with `CANCELLED`. */
+  cancelTransfer(): Promise<void>;
   /** Sends to the recycle bin. */
   trash(paths: string[]): Promise<void>;
   /** Opens a file with its default program. */

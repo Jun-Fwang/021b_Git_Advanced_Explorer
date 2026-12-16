@@ -1,5 +1,5 @@
-import { invoke } from '@tauri-apps/api/core';
-import type { FileSystem, FsEntry } from './types';
+import { Channel, invoke } from '@tauri-apps/api/core';
+import type { Drive, FileSystem, FsEntry, TransferProgress } from './types';
 
 /** Rust commands reject with a plain message string; turn it into an Error. */
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -10,15 +10,25 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
   }
 }
 
+function progressChannel(onProgress?: (p: TransferProgress) => void) {
+  const channel = new Channel<TransferProgress>();
+  if (onProgress) channel.onmessage = onProgress;
+  return channel;
+}
+
 /** The real disk, through the commands in `src-tauri/src/lib.rs`. */
 export const tauriFs: FileSystem = {
   listDir: (path) => call<FsEntry[]>('list_dir', { path }),
-  drives: () => call<string[]>('drives'),
+  drives: () => call<Drive[]>('drives'),
+  isDir: (path) => call<boolean>('is_dir', { path }),
   homeDir: () => call<string>('home_dir'),
   createDir: (parent, name) => call<string>('create_dir', { parent, name }),
   rename: (path, newName) => call<string>('rename', { path, newName }),
-  copy: (sources, dest) => call<string[]>('copy_paths', { sources, dest }),
-  move: (sources, dest) => call<string[]>('move_paths', { sources, dest }),
+  copy: (sources, dest, onProgress) =>
+    call<string[]>('copy_paths', { sources, dest, onProgress: progressChannel(onProgress) }),
+  move: (sources, dest, onProgress) =>
+    call<string[]>('move_paths', { sources, dest, onProgress: progressChannel(onProgress) }),
+  cancelTransfer: () => call<void>('cancel_transfer'),
   trash: (paths) => call<void>('trash_paths', { paths }),
   open: (path) => call<void>('open_path', { path }),
   reveal: (path) => call<void>('reveal_path', { path }),

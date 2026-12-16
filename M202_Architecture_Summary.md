@@ -30,13 +30,17 @@ src-tauri/src/
 | `app/TabBar.tsx` | 탭 클릭·닫기·끌어 옮기기 |
 | `app/context.ts` | 공유 상태 타입, 메뉴 → 파일 목록 명령(`sendListCommand`) |
 | `app/updater.ts` | GitHub Releases 의 `latest.json` 확인 → 설치 |
+| `app/TransferDialog.tsx` | 복사·이동 진행 창과 취소 (`App.runTransfer` 가 띄움) |
+| `app/ViewErrorBoundary.tsx` | 화면 일부 오류를 그 부분에 가둠 (802 와 같음) |
+| `core/zoom.ts` | 확대·축소 단계 (802 와 같음) |
 | `core/workspace.ts` | `reduce(workspace, action)`: navigate·back·forward·newTab·closeTab·moveTab·toggleRight… |
 | `core/fs/memoryFs.ts` | 브라우저 데모·e2e 용 디스크 (C:\, D:\) |
-| `src-tauri/src/fs_ops.rs` | 실제 디스크 작업. 느린 작업은 `spawn_blocking` 으로 창을 멈추지 않음 |
+| `src-tauri/src/fs_ops.rs` | 실제 디스크 작업. 링크 반복을 건너뛰는 복사(`Walker`), 진행·취소(`Progress`), 드라이브 이름 |
+| `src-tauri/src/lib.rs` | 명령 등록. 느린 작업은 `spawn_blocking`, 진행은 `Channel`, 취소는 `CancelFlag` |
 
 ## 저장되는 데이터
 
-WebView localStorage: `advexp.workspace`(열린 탭), `advexp.settings`(테마·숨김 파일·정렬).
+WebView localStorage: `advexp.workspace`(열린 탭), `advexp.settings`(테마·숨김 파일·정렬·확대 배율).
 
 ## 빌드·배포
 

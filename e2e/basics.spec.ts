@@ -92,7 +92,61 @@ test('hides the right panel and hidden files from the View menu (V-1, V-2)', asy
 
   await row(page, 0, 'Users').dblclick();
   await row(page, 0, 'demo').dblclick();
-  await expect(row(page, 0, '.config')).toHaveCount(0);
-  await page.keyboard.press('Control+H');
+  // Only the Windows hidden attribute hides, as in Windows Explorer: `.config` stays visible.
   await expect(row(page, 0, '.config')).toBeVisible();
+  await expect(row(page, 0, 'AppData')).toHaveCount(0);
+  await page.keyboard.press('Control+H');
+  await expect(row(page, 0, 'AppData')).toBeVisible();
+});
+
+test('a tab whose folder was removed opens the nearest parent (T-6)', async ({ page }) => {
+  const address = panel(page, 1).getByLabel('주소');
+  await address.fill('D:\\프로젝트\\src');
+  await address.press('Enter');
+  await expect(row(page, 1, 'main.ts')).toBeVisible();
+
+  const left = panel(page, 0).getByLabel('주소');
+  await left.fill('D:\\');
+  await left.press('Enter');
+  await row(page, 0, '프로젝트').click();
+  await page.keyboard.press('Delete');
+  await expect(row(page, 0, '프로젝트')).toHaveCount(0);
+
+  await expect(panel(page, 1).getByLabel('주소')).toHaveValue('D:\\');
+  await expect(panel(page, 1).locator('.panel-status')).toContainText("'src' 폴더가 없어 상위 폴더를 열었습니다");
+});
+
+test('tabs follow a renamed folder (T-7)', async ({ page }) => {
+  const address = panel(page, 1).getByLabel('주소');
+  await address.fill('D:\\프로젝트\\src');
+  await address.press('Enter');
+  const left = panel(page, 0).getByLabel('주소');
+  await left.fill('D:\\');
+  await left.press('Enter');
+  await row(page, 0, '프로젝트').click();
+  await page.keyboard.press('F2');
+  await page.getByLabel('새 이름').fill('제품');
+  await page.keyboard.press('Enter');
+  await expect(panel(page, 1).getByLabel('주소')).toHaveValue('D:\\제품\\src');
+  await expect(row(page, 1, 'main.ts')).toBeVisible();
+});
+
+test('drives show their names (S-1)', async ({ page }) => {
+  await expect(page.getByRole('navigation', { name: '빠른 이동' })).toContainText('자료 (D:)');
+  await expect(page.getByRole('navigation', { name: '빠른 이동' })).toContainText('로컬 디스크 (C:)');
+});
+
+test('Ctrl+= / Ctrl+- / Ctrl+0 zoom the window and the level is kept (V-5)', async ({ page }) => {
+  const zoom = () => page.evaluate(() => document.documentElement.style.zoom);
+  await list(page, 0).focus();
+  await page.keyboard.press('Control+Equal');
+  await expect.poll(zoom).toBe('1.1');
+  await page.reload();
+  await expect.poll(zoom).toBe('1.1');
+  await list(page, 0).focus();
+  await page.keyboard.press('Control+Minus');
+  await page.keyboard.press('Control+Minus');
+  await expect.poll(zoom).toBe('0.9');
+  await page.keyboard.press('Control+0');
+  await expect.poll(zoom).toBe('');
 });

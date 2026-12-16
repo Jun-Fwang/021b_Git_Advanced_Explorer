@@ -44,7 +44,8 @@ pub fn list_dir(path: &Path) -> io::Result<Vec<Entry>> {
         let Ok(item) = item else { continue };
         let Ok(meta) = item.metadata() else { continue };
         let name = item.file_name().to_string_lossy().into_owned();
-        let hidden = is_hidden(&meta) || name.starts_with('.');
+        // Only the Windows attributes count, as in Windows Explorer: `.git` is not hidden.
+        let hidden = is_hidden(&meta);
         // A link to a folder (junction, symlink) is shown and opened as a folder.
         let is_dir = meta.is_dir() || (meta.is_symlink() && item.path().is_dir());
         out.push(Entry {
@@ -63,22 +64,88 @@ pub fn list_dir(path: &Path) -> io::Result<Vec<Entry>> {
     Ok(out)
 }
 
+#[derive(Debug, Serialize)]
+pub struct Drive {
+    pub path: String,
+    /// The volume name, or a name for the kind of drive when it has none.
+    pub label: String,
+    /// "fixed", "removable", "network" or "cdrom".
+    pub kind: &'static str,
+}
+
 #[cfg(windows)]
-pub fn drives() -> Vec<String> {
+pub fn drives() -> Vec<Drive> {
     unsafe extern "system" {
         fn GetLogicalDrives() -> u32;
+        fn GetDriveTypeW(root: *const u16) -> u32;
+        fn SetErrorMode(mode: u32) -> u32;
+        fn GetVolumeInformationW(
+            root: *const u16,
+            name: *mut u16,
+            name_len: u32,
+            serial: *mut u32,
+            max_component: *mut u32,
+            flags: *mut u32,
+            fs_name: *mut u16,
+            fs_name_len: u32,
+        ) -> i32;
     }
-    // SAFETY: GetLogicalDrives takes no arguments and only returns a bit mask.
-    let mask = unsafe { GetLogicalDrives() };
-    (0..26u8)
-        .filter(|i| mask & (1 << i) != 0)
-        .map(|i| format!("{}:\\", (b'A' + i) as char))
-        .collect()
+    const SEM_FAILCRITICALERRORS: u32 = 0x1;
+    // SAFETY: plain Win32 calls; every pointer is to a live, NUL-terminated or sized buffer.
+    unsafe {
+        // An empty card reader or DVD drive must not pop up "insert a disk" dialogs.
+        SetErrorMode(SEM_FAILCRITICALERRORS);
+        let mask = GetLogicalDrives();
+        (0..26u8)
+            .filter(|i| mask & (1 << i) != 0)
+            .map(|i| {
+                let path = format!("{}:\\", (b'A' + i) as char);
+                let root: Vec<u16> = path.encode_utf16().chain([0]).collect();
+                let kind = match GetDriveTypeW(root.as_ptr()) {
+                    2 => "removable",
+                    4 => "network",
+                    5 => "cdrom",
+                    _ => "fixed",
+                };
+                // A disconnected network drive can take seconds to answer: use its kind only.
+                let mut name = [0u16; 261];
+                let named = kind != "network"
+                    && GetVolumeInformationW(
+                        root.as_ptr(),
+                        name.as_mut_ptr(),
+                        name.len() as u32,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        0,
+                    ) != 0;
+                let volume = if named {
+                    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+                    String::from_utf16_lossy(&name[..end])
+                } else {
+                    String::new()
+                };
+                let label = if volume.trim().is_empty() {
+                    match kind {
+                        "removable" => "USB 드라이브",
+                        "network" => "네트워크 드라이브",
+                        "cdrom" => "CD 드라이브",
+                        _ => "로컬 디스크",
+                    }
+                    .to_string()
+                } else {
+                    volume
+                };
+                Drive { path, label, kind }
+            })
+            .collect()
+    }
 }
 
 #[cfg(not(windows))]
-pub fn drives() -> Vec<String> {
-    vec!["/".into()]
+pub fn drives() -> Vec<Drive> {
+    vec![Drive { path: "/".into(), label: "/".into(), kind: "fixed" }]
 }
 
 pub fn home_dir() -> String {
@@ -156,17 +223,91 @@ fn is_within(inner: &Path, outer: &Path) -> bool {
     i == o || i.starts_with(&format!("{o}\\")) || i.starts_with(&format!("{o}/"))
 }
 
-fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    if src.is_dir() {
-        fs::create_dir(dst)?;
-        for item in fs::read_dir(src)? {
-            let item = item?;
-            copy_recursive(&item.path(), &dst.join(item.file_name()))?;
-        }
-        Ok(())
-    } else {
-        fs::copy(src, dst).map(|_| ())
+/// Progress of a copy or move (PRD F-19): asked before each file whether to go on, told after it.
+pub trait Progress {
+    fn cancelled(&self) -> bool;
+    fn file_done(&mut self, path: &Path);
+}
+
+/// No reporting and no cancel.
+pub struct Silent;
+
+impl Progress for Silent {
+    fn cancelled(&self) -> bool {
+        false
     }
+    fn file_done(&mut self, _path: &Path) {}
+}
+
+/// The error text of a cancelled copy or move; the screen shows no error for it.
+pub const CANCELLED: &str = "취소했습니다.";
+
+fn cancelled() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, CANCELLED)
+}
+
+/// Walks folders like Windows Explorer: links to folders (junctions, symlinks) are followed,
+/// but a link back into a folder already being walked is skipped. Without that, a loop such
+/// as `AppData\Local\Application Data` (a junction to its own parent) would copy forever.
+struct Walker<'a> {
+    progress: &'a mut dyn Progress,
+    open: Vec<PathBuf>,
+}
+
+impl Walker<'_> {
+    /// Enters `dir` unless it is already open; returns false for a loop.
+    fn enter(&mut self, dir: &Path) -> io::Result<bool> {
+        let real = fs::canonicalize(dir)?;
+        if self.open.contains(&real) {
+            return Ok(false);
+        }
+        self.open.push(real);
+        Ok(true)
+    }
+
+    fn copy(&mut self, src: &Path, dst: &Path) -> io::Result<()> {
+        if !src.is_dir() {
+            if self.progress.cancelled() {
+                return Err(cancelled());
+            }
+            fs::copy(src, dst)?;
+            self.progress.file_done(src);
+            return Ok(());
+        }
+        if !self.enter(src)? {
+            return Ok(());
+        }
+        let result = fs::create_dir(dst).and_then(|()| {
+            for item in fs::read_dir(src)? {
+                let item = item?;
+                self.copy(&item.path(), &dst.join(item.file_name()))?;
+            }
+            Ok(())
+        });
+        self.open.pop();
+        result
+    }
+
+    fn count(&mut self, src: &Path) -> u64 {
+        if !src.is_dir() {
+            return 1;
+        }
+        if !self.enter(src).unwrap_or(false) {
+            return 0;
+        }
+        let n = fs::read_dir(src)
+            .map(|items| items.flatten().map(|item| self.count(&item.path())).sum())
+            .unwrap_or(0);
+        self.open.pop();
+        n
+    }
+}
+
+/// How many files a copy of `sources` goes through (for the progress bar).
+pub fn count_files(sources: &[PathBuf]) -> u64 {
+    let mut silent = Silent;
+    let mut walker = Walker { progress: &mut silent, open: Vec::new() };
+    sources.iter().map(|s| walker.count(s)).sum()
 }
 
 fn item_name(src: &Path) -> Result<String, String> {
@@ -175,8 +316,13 @@ fn item_name(src: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("드라이브 전체는 복사·이동할 수 없습니다: {}", path_string(src)))
 }
 
+fn describe(name: &str, e: io::Error) -> String {
+    if e.kind() == io::ErrorKind::Interrupted { CANCELLED.into() } else { format!("{name}: {e}") }
+}
+
 /// Copies each source into `dest`; a taken name gets a number. Returns the new paths.
-pub fn copy_paths(sources: &[PathBuf], dest: &Path) -> Result<Vec<String>, String> {
+pub fn copy_paths(sources: &[PathBuf], dest: &Path, progress: &mut dyn Progress) -> Result<Vec<String>, String> {
+    let mut walker = Walker { progress, open: Vec::new() };
     let mut out = Vec::new();
     for src in sources {
         let name = item_name(src)?;
@@ -184,7 +330,7 @@ pub fn copy_paths(sources: &[PathBuf], dest: &Path) -> Result<Vec<String>, Strin
             return Err(format!("폴더를 자기 안으로 복사할 수 없습니다: {name}"));
         }
         let target = free_target(dest, &name, src.is_dir());
-        copy_recursive(src, &target).map_err(|e| format!("{name}: {e}"))?;
+        walker.copy(src, &target).map_err(|e| describe(&name, e))?;
         out.push(path_string(&target));
     }
     Ok(out)
@@ -192,7 +338,8 @@ pub fn copy_paths(sources: &[PathBuf], dest: &Path) -> Result<Vec<String>, Strin
 
 /// Moves each source into `dest` (copy + delete across drives). An item already in
 /// `dest` stays where it is. Returns the new paths.
-pub fn move_paths(sources: &[PathBuf], dest: &Path) -> Result<Vec<String>, String> {
+pub fn move_paths(sources: &[PathBuf], dest: &Path, progress: &mut dyn Progress) -> Result<Vec<String>, String> {
+    let mut walker = Walker { progress, open: Vec::new() };
     let mut out = Vec::new();
     for src in sources {
         let name = item_name(src)?;
@@ -203,11 +350,16 @@ pub fn move_paths(sources: &[PathBuf], dest: &Path) -> Result<Vec<String>, Strin
         if src.is_dir() && is_within(dest, src) {
             return Err(format!("폴더를 자기 안으로 옮길 수 없습니다: {name}"));
         }
+        if walker.progress.cancelled() {
+            return Err(CANCELLED.into());
+        }
         let target = free_target(dest, &name, src.is_dir());
         match fs::rename(src, &target) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-                copy_recursive(src, &target).map_err(|e| format!("{name}: {e}"))?;
+                // A cancelled copy leaves the source as it was; only a finished copy removes it.
+                walker.copy(src, &target).map_err(|e| describe(&name, e))?;
+                // remove_dir_all removes links themselves, never what they point to.
                 let removed = if src.is_dir() { fs::remove_dir_all(src) } else { fs::remove_file(src) };
                 removed.map_err(|e| format!("{name}: 복사는 했지만 원본을 지우지 못했습니다 ({e})"))?;
             }
@@ -216,6 +368,10 @@ pub fn move_paths(sources: &[PathBuf], dest: &Path) -> Result<Vec<String>, Strin
         out.push(path_string(&target));
     }
     Ok(out)
+}
+
+pub fn is_dir(path: &Path) -> bool {
+    path.is_dir()
 }
 
 #[cfg(test)]
@@ -253,7 +409,7 @@ mod tests {
         let src = dir.path().join("src");
         fs::create_dir_all(src.join("sub")).unwrap();
         touch(&src.join("sub").join("f.txt"));
-        let out = copy_paths(&[src.clone()], dir.path()).unwrap();
+        let out = copy_paths(&[src.clone()], dir.path(), &mut Silent).unwrap();
         assert_eq!(out, vec![path_string(&dir.path().join("src (2)"))]);
         assert!(dir.path().join("src (2)").join("sub").join("f.txt").exists());
         assert!(src.join("sub").join("f.txt").exists());
@@ -264,8 +420,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("src");
         fs::create_dir_all(src.join("inner")).unwrap();
-        assert!(copy_paths(&[src.clone()], &src.join("inner")).is_err());
-        assert!(move_paths(&[src.clone()], &src).is_err());
+        assert!(copy_paths(&[src.clone()], &src.join("inner"), &mut Silent).is_err());
+        assert!(move_paths(&[src.clone()], &src, &mut Silent).is_err());
     }
 
     #[test]
@@ -273,7 +429,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("f.txt");
         touch(&f);
-        assert_eq!(move_paths(&[f.clone()], dir.path()).unwrap(), vec![path_string(&f)]);
+        assert_eq!(move_paths(&[f.clone()], dir.path(), &mut Silent).unwrap(), vec![path_string(&f)]);
         assert!(f.exists());
     }
 
@@ -284,7 +440,7 @@ mod tests {
         touch(&f);
         let to = dir.path().join("to");
         fs::create_dir(&to).unwrap();
-        let moved = move_paths(&[f.clone()], &to).unwrap();
+        let moved = move_paths(&[f.clone()], &to, &mut Silent).unwrap();
         assert!(!f.exists());
         let renamed = rename(Path::new(&moved[0]), "g.txt").unwrap();
         assert!(Path::new(&renamed).ends_with("g.txt"));
@@ -311,5 +467,79 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(create_dir(dir.path(), "new").is_ok());
         assert!(create_dir(dir.path(), "new").is_err());
+    }
+
+    #[test]
+    fn dot_names_are_not_hidden() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        assert!(!list_dir(dir.path()).unwrap()[0].hidden);
+    }
+
+    /// Stops after `limit` files, like a user pressing 취소.
+    struct StopAfter {
+        limit: u64,
+        done: u64,
+    }
+
+    impl Progress for StopAfter {
+        fn cancelled(&self) -> bool {
+            self.done >= self.limit
+        }
+        fn file_done(&mut self, _path: &Path) {
+            self.done += 1;
+        }
+    }
+
+    #[test]
+    fn a_cancelled_copy_stops_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        fs::create_dir(&src).unwrap();
+        for i in 0..5 {
+            touch(&src.join(format!("{i}.txt")));
+        }
+        assert_eq!(count_files(&[src.clone()]), 5);
+        let to = dir.path().join("to");
+        fs::create_dir(&to).unwrap();
+        let mut stop = StopAfter { limit: 2, done: 0 };
+        assert_eq!(copy_paths(&[src.clone()], &to, &mut stop), Err(CANCELLED.to_string()));
+        assert_eq!(stop.done, 2);
+        let mut stop = StopAfter { limit: 0, done: 0 };
+        assert_eq!(move_paths(&[src.clone()], &to, &mut stop), Err(CANCELLED.to_string()));
+        assert!(src.exists());
+    }
+
+    /// A junction pointing back at its own parent folder must not be copied forever.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_link_loop_is_copied_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        fs::create_dir(&src).unwrap();
+        touch(&src.join("f.txt"));
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(src.join("loop"))
+            .arg(&src)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "mklink /J failed");
+        assert!(list_dir(&src).unwrap().iter().any(|e| e.name == "loop" && e.is_dir));
+        assert_eq!(count_files(&[src.clone()]), 1);
+        let to = dir.path().join("to");
+        fs::create_dir(&to).unwrap();
+        copy_paths(&[src.clone()], &to, &mut Silent).unwrap();
+        assert!(to.join("src").join("f.txt").exists());
+        assert!(!to.join("src").join("loop").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn drives_have_names() {
+        let drives = drives();
+        let c = drives.iter().find(|d| d.path == "C:\\").expect("C: drive");
+        assert_eq!(c.kind, "fixed");
+        assert!(!c.label.trim().is_empty());
     }
 }

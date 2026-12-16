@@ -1,5 +1,5 @@
 import { createContext, useContext, type Dispatch } from 'react';
-import type { FileSystem } from '../core/fs';
+import type { FileSystem, TransferProgress } from '../core/fs';
 import type { Action, Side, Workspace } from '../core/workspace';
 import type { Settings } from './settings';
 
@@ -20,6 +20,10 @@ export interface Explorer {
   /** Changes whenever folder listings must be read again (after a file operation, F5, window focus). */
   refreshKey: number;
   refresh: () => void;
+  /** A copy or move is running: the progress window is up and other file work waits. */
+  busy: boolean;
+  /** Runs a copy or move with the progress window (shown when it takes more than a moment). */
+  runTransfer: <T>(label: string, work: (onProgress: (p: TransferProgress) => void) => Promise<T>) => Promise<T>;
 }
 
 export const ExplorerContext = createContext<Explorer | null>(null);

@@ -27,18 +27,31 @@
 3. 겹치는 이름은 Windows 처럼 `이름 (2).확장자` 를 붙인다 (`fs_ops::free_target`, `entries.freeName`).
 4. 이동은 `fs::rename`, 드라이브가 다르면 복사 뒤 원본 삭제. 폴더를 자기 안으로 넣는 것은 막는다.
 5. 삭제는 `trash` 크레이트로 휴지통에 보낸다.
+6. **폴더 링크:** 정션·심볼릭 링크는 Windows 탐색기처럼 따라 들어가 복사하지만, `Walker` 가 들어가 있는 폴더의 실제 경로(`canonicalize`)를 기억해 그 폴더로 되돌아오는 링크는 건너뛴다. 이동 중 원본 지우기(`remove_dir_all`)는 링크 자체만 지운다.
+7. **진행 창·취소 (F-19):** `copy_paths`/`move_paths` 명령은 Tauri `Channel` 로 진행(완료 파일 수, 전체 파일 수, 지금 파일)을 약 0.1초마다 보낸다. 복사는 먼저 파일 수를 센다(이동은 보통 즉시라 세지 않음, 전체 0). `cancel_transfer` 가 공유 플래그를 세우면 다음 파일 전에 멈추고 `취소했습니다.` 로 끝난다(화면은 오류로 보이지 않음). 이미 복사한 파일은 남고, 드라이브 간 이동은 다 복사한 항목만 원본을 지운다. 화면은 `App.runTransfer` 가 0.3초 넘게 걸릴 때만 `TransferDialog` 를 띄우고, 그동안 키 입력과 다른 복사·이동을 막는다.
+
+## 3-1. 탭과 사라진 폴더
+
+- 폴더 이름을 바꾸거나 옮기면 `renamePath` 가 모든 탭의 방문 기록에서 그 폴더(와 안쪽 폴더) 경로를 새 경로로 바꾼다.
+- 폴더를 읽지 못했을 때 `fs.isDir` 로 없어진 것인지 확인한다. 없어졌으면 가장 가까운 상위 폴더로 `replaceCurrent`(기록 단계를 늘리지 않음)하고 상태 줄에 알린다. 있는데 못 읽으면(권한) 오류를 보여 준다.
+- 숨김: Windows 숨김·시스템 속성만 본다. 점으로 시작하는 이름은 숨기지 않는다.
 
 ## 4. 끌어다 놓기
 
 - 파일: 행을 끌면 `application/x-advexp-paths` 로 경로 목록을 싣는다. 폴더 행 위에 놓으면 그 폴더로, 목록 빈 곳에 놓으면 그 패널의 폴더로. 기본은 이동, Ctrl 을 누르면 복사.
 - 탭: `application/x-advexp-tab` 으로 `{side, index}`. 탭 위에 놓으면 그 자리, 탭 줄 빈 곳이면 끝.
-- `tauri.conf.json` 의 `dragDropEnabled: false` 가 있어야 Windows WebView2 에서 HTML 끌어다 놓기가 동작한다 (대신 밖에서 끌어 들이기는 3단계에서 따로 만든다).
+- `tauri.conf.json` 의 `dragDropEnabled: false` 가 있어야 Windows WebView2 에서 HTML 끌어다 놓기가 동작한다 (그래서 Windows 탐색기와 주고받기는 아직 안 된다. 2단계 먼저 할 일 F-17).
 
 ## 5. 목록 그리기
 
 `@tanstack/react-virtual` 로 보이는 행만 그린다(행 높이 24px). 수만 개 항목 폴더에서도 DOM 이 수십 줄로 유지된다.
 
-## 6. 자동 업데이트
+## 6. 화면 확대·축소, 오류 대비
+
+- 확대·축소(V-5)는 802 `core/zoom.ts` 를 그대로 쓴다. 데스크톱은 WebView 자체 배율(`setZoom`), 브라우저 데모는 CSS `zoom`. 배율은 설정에 저장한다.
+- `ViewErrorBoundary`(802 와 같음)가 왼쪽 목록과 각 패널을 감싸, 한 부분이 그리다 오류 나도 창 전체가 비지 않는다.
+
+## 7. 자동 업데이트
 
 - `app/updater.ts`: 시작 3초 뒤 `check()` → 새 버전이면 묻고 `downloadAndInstall()`. 설치 파일(NSIS, `passive`)이 앱을 닫고 바꾼 뒤 다시 켠다.
 - 포터블 exe 는 옆에 `uninstall.exe` 가 없어서 `is_portable` 이 참 → 업데이트하지 않는다.

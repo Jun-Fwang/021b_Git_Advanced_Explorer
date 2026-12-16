@@ -18,6 +18,7 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl+Shift+N', '새 폴더'],
   ['Ctrl+Shift+C', '전체 경로 복사'],
   ['Ctrl+A', '모두 선택'],
+  ['Ctrl+휠, Ctrl++ / Ctrl+- / Ctrl+0', '확대 / 축소 / 원래 크기'],
   ['F5', '새로 고침'],
 ];
 

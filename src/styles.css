@@ -559,3 +559,71 @@ button {
   border-radius: 4px;
   background: var(--bg-soft);
 }
+
+/* ---------- copy / move progress ---------- */
+.dialog.transfer {
+  width: min(460px, 90vw);
+}
+
+.dialog.transfer h2 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.progress {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--bg-soft);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.progress > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s;
+}
+
+/* Unknown total (a move): a bar sliding back and forth. */
+.progress.unknown > div {
+  width: 30%;
+  animation: progress-slide 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes progress-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(233%);
+  }
+}
+
+.transfer-detail {
+  min-height: 1.4em;
+  margin: 8px 0 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- a part of the screen that failed to draw ---------- */
+.view-error {
+  padding: 16px;
+  color: var(--fg-muted);
+}
+
+.view-error-message {
+  color: #cf222e;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+}
+
+.view-error button {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-soft);
+}

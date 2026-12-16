@@ -3,6 +3,7 @@ import { activeTab, currentPath } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { sendListCommand, useExplorer } from './context';
 import { THEME_LABEL, THEMES } from './theme';
+import { stepZoom } from '../core/zoom';
 import { checkForUpdate } from './updater';
 
 interface Props {
@@ -56,6 +57,14 @@ export function MenuBar({ version, onShowShortcuts }: Props) {
         checked: settings.theme === theme,
         onClick: () => updateSettings({ theme }),
       })),
+      'separator',
+      { label: '확대', shortcut: 'Ctrl++', onClick: () => updateSettings({ zoom: stepZoom(settings.zoom, 1) }) },
+      { label: '축소', shortcut: 'Ctrl+-', onClick: () => updateSettings({ zoom: stepZoom(settings.zoom, -1) }) },
+      {
+        label: `원래 크기 (지금 ${Math.round(settings.zoom * 100)}%)`,
+        shortcut: 'Ctrl+0',
+        onClick: () => updateSettings({ zoom: 1 }),
+      },
       'separator',
       { label: '새로 고침', shortcut: 'F5', onClick: refresh },
     ],

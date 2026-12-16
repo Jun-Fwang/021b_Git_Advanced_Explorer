@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
-import { baseName, fileSystem, isDesktop, parentPath } from './core/fs';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { baseName, fileSystem, isDesktop, parentPath, type Drive, type TransferProgress } from './core/fs';
 import {
   activeTab,
   createWorkspace,
@@ -11,6 +12,7 @@ import {
   type Side,
   type Workspace,
 } from './core/workspace';
+import { stepZoom, zoomKey } from './core/zoom';
 import { ExplorerContext, focusList, type Clipboard, type Explorer } from './app/context';
 import { MenuBar } from './app/MenuBar';
 import { ShortcutsDialog } from './app/ShortcutsDialog';
@@ -19,19 +21,26 @@ import { loadJson, saveJson, STORAGE, useSettings } from './app/settings';
 import { setWindowTitle } from './app/platform';
 import { Sidebar } from './app/Sidebar';
 import { useTheme } from './app/theme';
+import { TransferDialog } from './app/TransferDialog';
 import { checkForUpdate } from './app/updater';
+import { ViewErrorBoundary } from './app/ViewErrorBoundary';
+
+/** Ctrl+wheel travel for one zoom step (as in 802). */
+const WHEEL_STEP = 60;
+/** A copy or move shorter than this shows no progress window, so quick ones do not flash. */
+const TRANSFER_DIALOG_DELAY = 300;
 
 interface Start {
   home: string;
-  drives: string[];
+  drives: Drive[];
   workspace: Workspace;
 }
 
 /** Reads the drives and the saved tabs; the first start opens C:\ left and D:\ (or home) right. */
 async function loadStart(): Promise<Start> {
   const [home, drives] = await Promise.all([fileSystem.homeDir(), fileSystem.drives()]);
-  const has = (d: string) => drives.some((x) => x.toUpperCase() === d);
-  const left = has('C:\\') ? 'C:\\' : (drives[0] ?? home);
+  const has = (d: string) => drives.some((x) => x.path.toUpperCase() === d);
+  const left = has('C:\\') ? 'C:\\' : (drives[0]?.path ?? home);
   const right = has('D:\\') ? 'D:\\' : home;
   const workspace = fromSaved(loadJson(STORAGE.workspace), createWorkspace([left], [right]));
   return { home, drives, workspace };
@@ -46,14 +55,25 @@ export default function App() {
   return <ExplorerApp start={start} />;
 }
 
+interface Transfer {
+  label: string;
+  progress: TransferProgress | null;
+  /** False during the first moment, so a quick job shows no window. */
+  visible: boolean;
+  cancelling: boolean;
+}
+
 function ExplorerApp({ start }: { start: Start }) {
   const [workspace, dispatch] = useReducer(reduce, start.workspace);
   const [settings, updateSettings] = useSettings();
   const [clipboard, setClipboard] = useState<Clipboard | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [version, setVersion] = useState(isDesktop ? '' : '(웹 데모)');
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+  const busy = transfer !== null;
+  const busyRef = useRef(false);
   useTheme(settings.theme);
 
   useEffect(() => saveJson(STORAGE.workspace, toSaved(workspace)), [workspace]);
@@ -70,24 +90,81 @@ function ExplorerApp({ start }: { start: Start }) {
     return () => clearTimeout(timer);
   }, []);
 
+  // Window zoom (PRD V-5, as in 802): the webview's own zoom in the app, CSS zoom in the browser demo.
+  const { zoom } = settings;
+  useEffect(() => {
+    if (isDesktop)
+      void getCurrentWebview()
+        .setZoom(zoom)
+        .catch(() => {});
+    else document.documentElement.style.zoom = zoom === 1 ? '' : String(zoom);
+  }, [zoom]);
+  const changeZoom = useCallback(
+    (dir: 1 | -1 | 0) => updateSettings({ zoom: dir === 0 ? 1 : stepZoom(zoom, dir) }),
+    [zoom, updateSettings],
+  );
+
+  useEffect(() => {
+    let travel = 0;
+    let last = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      if (e.timeStamp - last > 300) travel = 0;
+      last = e.timeStamp;
+      travel += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40;
+      if (Math.abs(travel) < WHEEL_STEP) return;
+      changeZoom(travel < 0 ? 1 : -1);
+      travel = 0;
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [changeZoom]);
+
   // Another program may have changed the folders while the window was in the background.
   useEffect(() => {
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [refresh]);
 
+  const runTransfer = useCallback(
+    async <T,>(label: string, work: (onProgress: (p: TransferProgress) => void) => Promise<T>): Promise<T> => {
+      if (busyRef.current) throw new Error('다른 복사·이동이 끝난 뒤에 다시 해 주세요.');
+      busyRef.current = true;
+      setTransfer({ label, progress: null, visible: false, cancelling: false });
+      const timer = setTimeout(() => setTransfer((t) => t && { ...t, visible: true }), TRANSFER_DIALOG_DELAY);
+      try {
+        return await work((progress) => setTransfer((t) => t && { ...t, progress }));
+      } finally {
+        clearTimeout(timer);
+        busyRef.current = false;
+        setTransfer(null);
+      }
+    },
+    [],
+  );
+
+  const cancelTransfer = () => {
+    setTransfer((t) => t && { ...t, cancelling: true });
+    void fileSystem.cancelTransfer();
+  };
+
   useEffect(() => {
     const side = workspace.focused;
     const panel = workspace.panels[side];
     const onKey = (e: KeyboardEvent) => {
+      // While a copy runs, or a name is being edited, the keys belong to that.
+      if (busy || (e.target instanceof HTMLElement && e.target.classList.contains('rename-input'))) return;
       const typing = e.target instanceof HTMLInputElement;
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const here = currentPath(activeTab(panel));
       const select = (selector: string) =>
         document.querySelector<HTMLInputElement>(`.panel[data-side="${side}"] ${selector}`)?.focus();
+      const zoomDir = ctrl && !e.altKey ? zoomKey(e) : null;
       let done = true;
-      if (ctrl && key === 't') dispatch({ type: 'newTab', side, path: here });
+      if (zoomDir !== null) changeZoom(zoomDir);
+      else if (ctrl && key === 't') dispatch({ type: 'newTab', side, path: here });
       else if (ctrl && key === 'w') dispatch({ type: 'closeTab', side, index: panel.active });
       else if (ctrl && key === 'tab') {
         const n = panel.tabs.length;
@@ -109,7 +186,7 @@ function ExplorerApp({ start }: { start: Start }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [workspace, settings.showHidden, updateSettings, refresh]);
+  }, [workspace, settings.showHidden, updateSettings, refresh, busy, changeZoom]);
 
   const explorer: Explorer = useMemo(
     () => ({
@@ -122,8 +199,10 @@ function ExplorerApp({ start }: { start: Start }) {
       setClipboard,
       refreshKey,
       refresh,
+      busy,
+      runTransfer,
     }),
-    [workspace, settings, updateSettings, clipboard, refreshKey, refresh],
+    [workspace, settings, updateSettings, clipboard, refreshKey, refresh, busy, runTransfer],
   );
 
   const sides: Side[] = workspace.rightShown ? [0, 1] : [0];
@@ -132,12 +211,24 @@ function ExplorerApp({ start }: { start: Start }) {
       <div className="app">
         <MenuBar version={version} onShowShortcuts={() => setShowShortcuts(true)} />
         <main className={`workspace${workspace.rightShown ? '' : ' single'}`}>
-          <Sidebar home={start.home} drives={start.drives} />
+          <ViewErrorBoundary label="왼쪽 목록">
+            <Sidebar home={start.home} drives={start.drives} />
+          </ViewErrorBoundary>
           {sides.map((side) => (
-            <Panel key={side} side={side} />
+            <ViewErrorBoundary key={side} label={side === 0 ? '왼쪽 패널' : '오른쪽 패널'}>
+              <Panel side={side} />
+            </ViewErrorBoundary>
           ))}
         </main>
         {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}
+        {transfer?.visible && (
+          <TransferDialog
+            label={transfer.label}
+            progress={transfer.progress}
+            cancelling={transfer.cancelling}
+            onCancel={cancelTransfer}
+          />
+        )}
       </div>
     </ExplorerContext.Provider>
   );
