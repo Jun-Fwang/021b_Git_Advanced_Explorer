@@ -226,9 +226,11 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     if (entry && selected.has(entry.path)) setRenaming(entry.path);
   }
 
-  function commitRename(entry: FsEntry, name: string) {
+  /** Ends a rename; `byKey` (Enter, Escape) gives the keys back to the list at once, so a key
+   *  pressed right after is not lost. A click elsewhere keeps the focus where it went. */
+  function commitRename(entry: FsEntry, name: string, byKey: boolean) {
+    if (byKey) focusList(side);
     setRenaming(null);
-    setTimeout(() => focusList(side));
     if (!name || name === entry.name) return;
     void attempt(async () => {
       const renamed = await fs.rename(entry.path, name);
@@ -482,7 +484,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
                 <span className="col-name" title={entry.name}>
                   <span className={`file-icon ${entry.isDir ? 'folder' : 'file'}`} data-ext={extensionOf(entry)} />
                   {renaming === entry.path ? (
-                    <RenameInput entry={entry} onDone={(name) => commitRename(entry, name)} />
+                    <RenameInput entry={entry} onDone={(name, byKey) => commitRename(entry, name, byKey)} />
                   ) : (
                     <span className="file-name">{entry.name}</span>
                   )}
@@ -506,7 +508,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
 }
 
 /** Inline name editor (F2): the name without its extension starts selected, like Windows. */
-function RenameInput({ entry, onDone }: { entry: FsEntry; onDone: (name: string) => void }) {
+function RenameInput({ entry, onDone }: { entry: FsEntry; onDone: (name: string, byKey: boolean) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => {
@@ -516,10 +518,10 @@ function RenameInput({ entry, onDone }: { entry: FsEntry; onDone: (name: string)
     const dot = entry.isDir ? -1 : entry.name.lastIndexOf('.');
     input.setSelectionRange(0, dot > 0 ? dot : entry.name.length);
   }, [entry]);
-  const finish = (name: string) => {
+  const finish = (name: string, byKey: boolean) => {
     if (done.current) return;
     done.current = true;
-    onDone(name);
+    onDone(name, byKey);
   };
   return (
     <input
@@ -531,10 +533,10 @@ function RenameInput({ entry, onDone }: { entry: FsEntry; onDone: (name: string)
       onDoubleClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') finish(e.currentTarget.value.trim());
-        if (e.key === 'Escape') finish(entry.name);
+        if (e.key === 'Enter') finish(e.currentTarget.value.trim(), true);
+        if (e.key === 'Escape') finish(entry.name, true);
       }}
-      onBlur={(e) => finish(e.currentTarget.value.trim())}
+      onBlur={(e) => finish(e.currentTarget.value.trim(), false)}
     />
   );
 }
