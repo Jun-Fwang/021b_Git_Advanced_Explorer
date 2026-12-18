@@ -11,7 +11,7 @@
 
 ## 021 기능 이식 표
 
-021 README·M202 의 기능 목록 기준. ID 는 [M205_PRD.md](M205_PRD.md).
+021 README·M202 의 기능 목록 기준. ID 는 [M205_PRD.md](M205_PRD.md). 021 코드를 직접 훑은 전체 목록(메뉴·숨은 동작까지)은 [M207_Feature_Checklist.md](M207_Feature_Checklist.md).
 
 | 021 기능 | 021b | 상태 |
 |---|---|---|

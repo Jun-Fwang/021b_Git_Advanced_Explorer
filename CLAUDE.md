@@ -38,7 +38,7 @@
 
 - **코드 파일에는 C번호를 붙이지 않는다.** 코드는 모두 `src/`, `src-tauri/` 폴더 안에 있고, 폴더 안 파일과 도구가 이름을 정하는 파일(`package.json`, `vite.config.ts`, `Cargo.toml`, `main.rs`, `lib.rs` 등)은 번호를 붙이지 않는다.
 - `AdvanceExplorer_Install.bat`, `AdvanceExplorer_Run.bat` 은 README 와 사용자가 이 이름으로 실행하므로 이름을 바꾸지 않는다.
-- 문서는 200번대, 환경 설정은 300번대. 새 문서는 `M207_…` 부터.
+- 문서는 200번대, 환경 설정은 300번대. 새 문서는 `M208_…` 부터.
 
 | 파일 | 내용 |
 | :-- | :-- |
@@ -48,6 +48,7 @@
 | `M204_Plan.md` | 구현 계획 (단계별 로드맵, 021 기능 이식 표) |
 | `M205_PRD.md` | 요구사항. 기능 ID(`F-1`, `T-2`, `U-1` 등)가 여기 있다 |
 | `M206_Update_Plan.md` | 사용자 업데이트 요청 목록 |
+| `M207_Feature_Checklist.md` | 021 전체 기능 체크리스트 (코드 기준, 021b 상태) |
 | `S301_Environment_Setup.md` | 개발 환경 설치, 빌드·릴리스 방법 |
 | `README.md` | 사용자용 실행·설치 안내 |
 
