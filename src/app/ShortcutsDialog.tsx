@@ -1,6 +1,7 @@
 /** F1 / Help → 단축키: every key the explorer knows. */
 const SHORTCUTS: [string, string][] = [
   ['Enter / 더블클릭', '열기'],
+  ['Ctrl+더블클릭', 'Windows 탐색기에서 보기'],
   ['BackSpace, Alt+←', '뒤로'],
   ['Alt+→', '앞으로'],
   ['Alt+↑', '상위 폴더'],
@@ -22,6 +23,8 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl+A', '모두 선택'],
   ['Ctrl+휠, Ctrl++ / Ctrl+- / Ctrl+0', '확대 / 축소 / 원래 크기'],
   ['F5', '새로 고침'],
+  ['열 머리글 더블클릭 / 끌기', '열 너비 맞춤 / 열 순서 바꾸기'],
+  ['패널 경계 끌기 (더블클릭은 반반)', '패널 너비 조절'],
 ];
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {

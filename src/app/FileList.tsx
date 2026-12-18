@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   extensionOf,
@@ -11,8 +11,10 @@ import {
   typeLabel,
   type SortKey,
 } from '../core/entries';
+import { COLUMN_LABELS, gridColumns, totalWidth } from '../core/columns';
 import { baseName, CANCELLED, isWithin, parentPath, samePath, type FsEntry } from '../core/fs';
 import type { Side } from '../core/workspace';
+import { ColumnHeader } from './ColumnHeader';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { focusList, onListCommand, useExplorer } from './context';
 import { beginDrag, onFilesDropped, useDragState, type DropMode } from './dragging';
@@ -20,12 +22,21 @@ import { confirmAction, errorText, showError } from './platform';
 
 const ROW_HEIGHT = 24;
 
-const COLUMNS: { key: SortKey; label: string }[] = [
-  { key: 'name', label: '이름' },
-  { key: 'size', label: '크기' },
-  { key: 'type', label: '종류' },
-  { key: 'modified', label: '수정한 날짜' },
-];
+/** Space around a value in a cell: padding 8 + 8 and the row border 1 + 1. */
+const CELL_CHROME = 18;
+/** In the name cell also the indent 2, the fold arrow 12 - 4, the gaps 6 + 6 and the icon 16. */
+const NAME_CHROME = CELL_CHROME + 2 + 8 + 12 + 16;
+/** Header extra: the sort mark and its margin. */
+const SORT_MARK = 14;
+
+let measureCanvas: HTMLCanvasElement | null = null;
+function textWidth(texts: string[], font: string): number {
+  measureCanvas ??= document.createElement('canvas');
+  const ctx = measureCanvas.getContext('2d');
+  if (!ctx) return 0;
+  ctx.font = font;
+  return texts.reduce((max, t) => Math.max(max, ctx.measureText(t).width), 0);
+}
 
 interface Props {
   side: Side;
@@ -332,7 +343,9 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     });
   }
 
-  const copyPaths = (items: FsEntry[]) => void navigator.clipboard?.writeText(items.map((e) => e.path).join('\r\n'));
+  const copyText = (text: string) => void navigator.clipboard?.writeText(text);
+  /** Ctrl+Shift+C: the chosen items' paths, one per line; with nothing chosen, the folder's own path. */
+  const copyPaths = (items: FsEntry[]) => copyText(items.length ? items.map((e) => e.path).join('\r\n') : path);
 
   const mark = (mode: 'copy' | 'cut', items: FsEntry[]) => {
     if (items.length) setClipboard({ mode, paths: items.map((e) => e.path) });
@@ -479,6 +492,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         { label: '붙여넣기', shortcut: 'Ctrl+V', disabled: !clipboard, onClick: () => paste() },
         'separator',
         { label: '새로 고침', shortcut: 'F5', onClick: refresh },
+        { label: '이 폴더 경로 복사', shortcut: 'Ctrl+Shift+C', onClick: () => copyText(path) },
         { label: 'Windows 탐색기에서 열기', onClick: () => void attempt(() => fs.open(path)) },
       ],
     });
@@ -500,10 +514,30 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
 
   useEffect(() => onFilesDropped(side, dropFiles));
 
-  function sortBy(key: SortKey) {
-    const { sort } = settings;
-    updateSettings({ sort: { key, desc: sort.key === key ? !sort.desc : false } });
+  const headerRef = useRef<HTMLDivElement>(null);
+  const cellText: Record<SortKey, (e: FsEntry) => string> = {
+    name: (e) => e.name,
+    size: formatSize,
+    type: typeLabel,
+    modified: (e) => formatDate(e.modified),
+  };
+
+  /** Width that shows the column's widest value among all rows of the list (PRD F-13). */
+  function fitWidth(col: SortKey) {
+    const el = scrollRef.current;
+    const font = el ? getComputedStyle(el).font : '13px sans-serif';
+    let width = textWidth([COLUMN_LABELS[col]], font) + CELL_CHROME + SORT_MARK;
+    if (col === 'name') {
+      const deepest = rows.reduce((d, r) => Math.max(d, r.depth), 0);
+      for (let depth = 0; depth <= deepest; depth++) {
+        const names = rows.filter((r) => r.depth === depth).map((r) => r.entry.name);
+        width = Math.max(width, textWidth(names, font) + NAME_CHROME + depth * 16);
+      }
+    } else width = Math.max(width, textWidth(view.map(cellText[col]), font) + CELL_CHROME);
+    return Math.ceil(width);
   }
+
+  const columns = settings.columns;
 
   const cutPaths = useMemo(
     () => new Set(clipboard?.mode === 'cut' ? clipboard.paths.map((p) => p.toLowerCase()) : []),
@@ -514,15 +548,18 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
   const loading = !samePath(listing.path, path);
 
   return (
-    <div className="file-list-wrap">
-      <div className="file-header" role="row">
-        {COLUMNS.map((c) => (
-          <button key={c.key} role="columnheader" className={`col-${c.key}`} onClick={() => sortBy(c.key)}>
-            {c.label}
-            {settings.sort.key === c.key && <span className="sort-mark">{settings.sort.desc ? '▼' : '▲'}</span>}
-          </button>
-        ))}
-      </div>
+    <div
+      className="file-list-wrap"
+      style={{ '--cols': gridColumns(columns), '--cols-width': `${totalWidth(columns)}px` } as CSSProperties}
+    >
+      <ColumnHeader
+        layout={columns}
+        sort={settings.sort}
+        onSort={(sort) => updateSettings({ sort })}
+        onLayout={(layout) => updateSettings({ columns: layout })}
+        fitWidth={fitWidth}
+        headerRef={headerRef}
+      />
       <div
         ref={scrollRef}
         className={`file-list${dropTarget === path ? ' drop-here' : ''}`}
@@ -537,12 +574,18 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
           if (e.target === e.currentTarget) setSelected(new Set());
         }}
         onContextMenu={onBackgroundMenu}
+        onDoubleClick={(e) => {
+          if (e.target === e.currentTarget && (e.ctrlKey || e.metaKey)) void attempt(() => fs.open(path));
+        }}
+        onScroll={(e) => {
+          if (headerRef.current) headerRef.current.scrollLeft = e.currentTarget.scrollLeft;
+        }}
       >
         {listing.error && !loading && <div className="list-message error">{listing.error}</div>}
         {listing.entries && !loading && view.length === 0 && (
           <div className="list-message">{filter ? '이름이 맞는 항목이 없습니다.' : '빈 폴더입니다.'}</div>
         )}
-        <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+        <div style={{ height: virtualizer.getTotalSize(), position: 'relative', minWidth: 'var(--cols-width)' }}>
           {virtualizer.getVirtualItems().map((row) => {
             const { entry, depth } = rows[row.index];
             const isSelected = selected.has(entry.path);
@@ -570,40 +613,49 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
                 onClick={(e) => {
                   if (isSelected && !e.shiftKey && !e.ctrlKey && !e.metaKey) onRowClick(e, row.index);
                 }}
-                onDoubleClick={() => open(entry)}
+                // Ctrl+double-click shows the item in Windows Explorer instead (as in 021).
+                onDoubleClick={(e) => {
+                  if (e.ctrlKey || e.metaKey) void attempt(() => fs.reveal(entry.path));
+                  else open(entry);
+                }}
                 onContextMenu={(e) => onRowMenu(e, row.index)}
               >
-                <span className="col-name" title={entry.name} style={{ paddingLeft: 2 + depth * 16 }}>
-                  {entry.isDir ? (
-                    <span
-                      className={`twisty${isOpen(entry) ? ' open' : ''}`}
-                      role="button"
-                      aria-label={isOpen(entry) ? '접기' : '펼치기'}
-                      aria-expanded={isOpen(entry)}
-                      onMouseDown={(e) => {
-                        e.stopPropagation();
-                        if (e.button !== 0) return;
-                        e.preventDefault();
-                        onRowClick(e, row.index);
-                        if (isOpen(entry)) fold(entry);
-                        else void unfold(entry);
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      onDoubleClick={(e) => e.stopPropagation()}
-                    />
+                {columns.order.map((col) =>
+                  col === 'name' ? (
+                    <span key="name" className="col-name" title={entry.name} style={{ paddingLeft: 2 + depth * 16 }}>
+                      {entry.isDir ? (
+                        <span
+                          className={`twisty${isOpen(entry) ? ' open' : ''}`}
+                          role="button"
+                          aria-label={isOpen(entry) ? '접기' : '펼치기'}
+                          aria-expanded={isOpen(entry)}
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            if (e.button !== 0) return;
+                            e.preventDefault();
+                            onRowClick(e, row.index);
+                            if (isOpen(entry)) fold(entry);
+                            else void unfold(entry);
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                        />
+                      ) : (
+                        <span className="twisty" />
+                      )}
+                      <span className={`file-icon ${entry.isDir ? 'folder' : 'file'}`} data-ext={extensionOf(entry)} />
+                      {renaming === entry.path ? (
+                        <RenameInput entry={entry} onDone={(name, byKey) => commitRename(entry, name, byKey)} />
+                      ) : (
+                        <span className="file-name">{entry.name}</span>
+                      )}
+                    </span>
                   ) : (
-                    <span className="twisty" />
-                  )}
-                  <span className={`file-icon ${entry.isDir ? 'folder' : 'file'}`} data-ext={extensionOf(entry)} />
-                  {renaming === entry.path ? (
-                    <RenameInput entry={entry} onDone={(name, byKey) => commitRename(entry, name, byKey)} />
-                  ) : (
-                    <span className="file-name">{entry.name}</span>
-                  )}
-                </span>
-                <span className="col-size">{formatSize(entry)}</span>
-                <span className="col-type">{typeLabel(entry)}</span>
-                <span className="col-modified">{formatDate(entry.modified)}</span>
+                    <span key={col} className={`col-${col}`}>
+                      {cellText[col](entry)}
+                    </span>
+                  ),
+                )}
               </div>
             );
           })}

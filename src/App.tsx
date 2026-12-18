@@ -26,6 +26,8 @@ import { checkForUpdate } from './app/updater';
 import { ViewErrorBoundary } from './app/ViewErrorBoundary';
 import { DragGhost } from './app/DragGhost';
 import { listenForOutsideDrops } from './app/dragging';
+import { Splitters } from './app/Splitters';
+import { workspaceColumns } from './core/layout';
 
 /** Ctrl+wheel travel for one zoom step (as in 802). */
 const WHEEL_STEP = 60;
@@ -222,7 +224,12 @@ function ExplorerApp({ start }: { start: Start }) {
     <ExplorerContext.Provider value={explorer}>
       <div className="app">
         <MenuBar version={version} onShowShortcuts={() => setShowShortcuts(true)} />
-        <main className={`workspace${workspace.rightShown ? '' : ' single'}`}>
+        <main
+          className="workspace"
+          style={{
+            gridTemplateColumns: workspaceColumns(settings.sidebarWidth, settings.split, workspace.rightShown),
+          }}
+        >
           <ViewErrorBoundary label="왼쪽 목록">
             <Sidebar home={start.home} drives={start.drives} />
           </ViewErrorBoundary>
@@ -231,6 +238,12 @@ function ExplorerApp({ start }: { start: Start }) {
               <Panel side={side} />
             </ViewErrorBoundary>
           ))}
+          <Splitters
+            sidebar={settings.sidebarWidth}
+            split={settings.split}
+            twoPanels={workspace.rightShown}
+            onChange={updateSettings}
+          />
         </main>
         <DragGhost />
         {showShortcuts && <ShortcutsDialog onClose={() => setShowShortcuts(false)} />}

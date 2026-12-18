@@ -29,7 +29,7 @@ export function Panel({ side }: { side: Side }) {
       <TabBar side={side} panel={panel} />
       <div className="nav-bar">
         <button
-          title="뒤로 (Alt+←)"
+          title={tab.index > 0 ? `뒤로: ${tab.history[tab.index - 1]} (Alt+←)` : '뒤로 (Alt+←)'}
           aria-label="뒤로"
           disabled={tab.index === 0}
           onClick={() => dispatch({ type: 'back', side })}
@@ -37,14 +37,21 @@ export function Panel({ side }: { side: Side }) {
           ←
         </button>
         <button
-          title="앞으로 (Alt+→)"
+          title={
+            tab.index < tab.history.length - 1 ? `앞으로: ${tab.history[tab.index + 1]} (Alt+→)` : '앞으로 (Alt+→)'
+          }
           aria-label="앞으로"
           disabled={tab.index >= tab.history.length - 1}
           onClick={() => dispatch({ type: 'forward', side })}
         >
           →
         </button>
-        <button title="상위 폴더 (Alt+↑)" aria-label="상위 폴더" disabled={!up} onClick={() => up && go(up)}>
+        <button
+          title={up ? `상위 폴더: ${up} (Alt+↑)` : '상위 폴더 (Alt+↑)'}
+          aria-label="상위 폴더"
+          disabled={!up}
+          onClick={() => up && go(up)}
+        >
           ↑
         </button>
         <button title="새로 고침 (F5)" aria-label="새로 고침" onClick={refresh}>

@@ -235,3 +235,76 @@ test('dragging a tab reorders it or moves it to the other panel (T-3)', async ({
   await expect(tabs(0)).toHaveCount(1);
   await expect(tabs(1)).toHaveCount(2);
 });
+
+test('columns resize, fit on header double-click, move, and are kept (F-13)', async ({ page }) => {
+  const header = (name: string) => panel(page, 0).getByRole('columnheader', { name, exact: true });
+  const width = async (name: string) => (await header(name).boundingBox())!.width;
+  const sizeCell = row(page, 0, 'Users').locator('.col-size');
+  // Drag the size column's right edge 60px wider: header and rows follow.
+  const grip = (await panel(page, 0).getByRole('separator', { name: '크기 열 너비' }).boundingBox())!;
+  const before = await width('크기');
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 60, grip.y + grip.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => width('크기')).toBeCloseTo(before + 60, 0);
+  expect((await sizeCell.boundingBox())!.width).toBeCloseTo(before + 60, 0);
+  // Double-click on the title fits the width to the contents and leaves the sort alone.
+  await header('종류').dblclick();
+  await expect(header('이름')).toHaveAttribute('aria-sort', 'ascending');
+  const typeCell = row(page, 0, 'Users').locator('.col-type');
+  expect(await typeCell.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await width('종류')).toBeLessThan(110);
+  // A plain click still sorts.
+  await header('크기').click();
+  await expect(header('크기')).toHaveAttribute('aria-sort', 'ascending');
+  // Drag the 수정한 날짜 title before 이름.
+  await dragWithMouse(page, header('수정한 날짜'), header('이름'));
+  const order = () => panel(page, 0).getByRole('columnheader').allTextContents();
+  await expect.poll(order).toEqual(['수정한 날짜', '이름', '크기▲', '종류']);
+  await expect(header('크기')).toHaveAttribute('aria-sort', 'ascending');
+  const cells = await row(page, 0, 'Users')
+    .locator('> span')
+    .evaluateAll((els) => els.map((e) => e.className));
+  expect(cells).toEqual(['col-modified', 'col-name', 'col-size', 'col-type']);
+  // Kept after a restart.
+  await page.reload();
+  await expect.poll(order).toEqual(['수정한 날짜', '이름', '크기▲', '종류']);
+  expect(await width('크기')).toBeCloseTo(before + 60, 0);
+});
+
+test('the sidebar edge and the border between the panels can be dragged (021 splitter)', async ({ page }) => {
+  const left = async () => (await panel(page, 0).boundingBox())!;
+  const drag = async (name: string, dx: number) => {
+    const g = (await page.getByRole('separator', { name }).boundingBox())!;
+    await page.mouse.move(g.x + g.width / 2, g.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2 + dx, g.y + 200, { steps: 5 });
+    await page.mouse.up();
+  };
+  const start = await left();
+  await drag('두 패널 사이 경계', -100);
+  await expect.poll(async () => (await left()).width).toBeCloseTo(start.width - 100, 0);
+  await drag('왼쪽 목록 너비', 50);
+  await expect.poll(async () => (await left()).x).toBeCloseTo(start.x + 50, 0);
+  await page.reload();
+  await expect.poll(async () => (await left()).x).toBeCloseTo(start.x + 50, 0);
+  // Double-click splits the panels in half again.
+  await page.getByRole('separator', { name: '두 패널 사이 경계' }).dblclick();
+  const halves = [(await left()).width, (await panel(page, 1).boundingBox())!.width];
+  expect(halves[0]).toBeCloseTo(halves[1], 0);
+});
+
+test('empty space menu copies the folder path; buttons show where they go', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await row(page, 0, 'Users').dblclick();
+  await expect(panel(page, 0).getByRole('button', { name: '뒤로' })).toHaveAttribute('title', '뒤로: C:\\ (Alt+←)');
+  await expect(panel(page, 0).getByRole('button', { name: '상위 폴더' })).toHaveAttribute(
+    'title',
+    '상위 폴더: C:\\ (Alt+↑)',
+  );
+  const box = (await list(page, 0).boundingBox())!;
+  await page.mouse.click(box.x + 40, box.y + box.height - 20, { button: 'right' });
+  await page.getByRole('menuitem', { name: /이 폴더 경로 복사/ }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('C:\\Users');
+});

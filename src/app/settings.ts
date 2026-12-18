@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { DEFAULT_COLUMNS, parseColumns, type ColumnLayout } from '../core/columns';
 import type { SortOrder } from '../core/entries';
+import { clampSidebar, clampSplit, SIDEBAR, SPLIT } from '../core/layout';
 import { parseZoom } from '../core/zoom';
 import type { ThemePref } from './theme';
 
@@ -10,6 +12,11 @@ export interface Settings {
   sort: SortOrder;
   /** Window zoom, 1 = 100 % (PRD V-5). */
   zoom: number;
+  /** File list column order and widths (PRD F-13). */
+  columns: ColumnLayout;
+  /** Sidebar width in px and the left panel's share of the rest, dragged by the user. */
+  sidebarWidth: number;
+  split: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -17,6 +24,9 @@ export const DEFAULT_SETTINGS: Settings = {
   showHidden: false,
   sort: { key: 'name', desc: false },
   zoom: 1,
+  columns: DEFAULT_COLUMNS,
+  sidebarWidth: SIDEBAR.default,
+  split: SPLIT.default,
 };
 
 export const STORAGE = { settings: 'advexp.settings', workspace: 'advexp.workspace' } as const;
@@ -45,7 +55,15 @@ function loadSettings(): Settings {
   const sort =
     s.sort && sortKeys.includes(s.sort.key) ? { key: s.sort.key, desc: !!s.sort.desc } : DEFAULT_SETTINGS.sort;
   const zoom = parseZoom(String(s.zoom ?? '')) ?? 1;
-  return { theme, showHidden: s.showHidden === true, sort, zoom };
+  return {
+    theme,
+    showHidden: s.showHidden === true,
+    sort,
+    zoom,
+    columns: parseColumns(s.columns),
+    sidebarWidth: clampSidebar(s.sidebarWidth),
+    split: clampSplit(s.split),
+  };
 }
 
 export function useSettings() {

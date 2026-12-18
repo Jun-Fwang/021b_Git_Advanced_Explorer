@@ -14,6 +14,8 @@ src/App.tsx            시작(드라이브·저장된 탭 읽기), 전역 단축
 src/core/              화면 없는 로직 (테스트 있음)
  ├─ workspace.ts       패널·탭·방문 기록 상태 변경 (reducer)
  ├─ entries.ts         정렬·필터·크기/날짜 표시·겹치는 이름 번호
+ ├─ columns.ts         열 순서·너비 (F-13)
+ ├─ layout.ts          왼쪽 목록 너비·패널 나눔 비율 (V-7)
  └─ fs/                FileSystem 인터페이스, tauriFs(Rust 명령), memoryFs(데모 디스크), 경로 함수
 src-tauri/src/
  ├─ lib.rs             Tauri 명령 등록, 플러그인(dialog, opener, updater)
@@ -28,6 +30,8 @@ src-tauri/src/
 | `app/FileList.tsx` | 한 폴더의 목록. 선택·커서(경로로 기억)·키·끌어다 놓기·오른쪽 클릭 메뉴·이름 바꾸기·가상 스크롤 |
 | `app/Panel.tsx` | 활성 탭의 주소 칸·이동 버튼·이름 필터 |
 | `app/TabBar.tsx` | 탭 클릭·닫기·끌어 옮기기 |
+| `app/ColumnHeader.tsx` | 열 머리글: 클릭 정렬, 오른쪽 끝 끌어 너비, 더블클릭 너비 맞춤, 끌어 순서 바꾸기 (F-13) |
+| `app/Splitters.tsx` | 왼쪽 목록 끝과 두 패널 사이 경계 끌기 (V-7) |
 | `app/dragging.ts`, `app/DragGhost.tsx` | 마우스로 끌기(파일·탭), 창 밖으로 내보내기·탐색기에서 받기 (F-17) |
 | `app/context.ts` | 공유 상태 타입, 메뉴 → 파일 목록 명령(`sendListCommand`) |
 | `app/updater.ts` | GitHub Releases 의 `latest.json` 확인 → 설치 |

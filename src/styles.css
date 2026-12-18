@@ -102,13 +102,23 @@ button {
 }
 
 .workspace {
+  position: relative;
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr) minmax(0, 1fr);
   min-height: 0;
 }
 
-.workspace.single {
-  grid-template-columns: 190px minmax(0, 1fr);
+/* Drag grips on the sidebar's edge and between the panels. */
+.splitter {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+}
+
+.splitter:hover {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 /* ---------- menus ---------- */
@@ -343,18 +353,27 @@ button {
   min-height: 0;
 }
 
-.file-header,
+.file-header-row,
 .file-row {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) 80px 110px 124px;
+  grid-template-columns: var(--cols);
   align-items: center;
 }
 
+/* Scrolled sideways together with the list (PRD F-13). */
 .file-header {
+  overflow: hidden;
   border-bottom: 1px solid var(--border);
 }
 
+.file-header-row {
+  min-width: var(--cols-width);
+}
+
 .file-header button {
+  position: relative;
+  display: flex;
+  align-items: center;
   height: 26px;
   padding: 0 8px;
   overflow: hidden;
@@ -370,6 +389,43 @@ button {
   background: var(--hover);
 }
 
+.file-header .col-size {
+  justify-content: flex-end;
+}
+
+.col-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-header button.moving {
+  opacity: 0.6;
+}
+
+.file-header button.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.file-header button.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+
+/* The grip on a header's right edge: drag for width, double-click to fit. */
+.col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+}
+
+body.col-resizing,
+body.col-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
 .sort-mark {
   margin-left: 4px;
   font-size: 9px;
@@ -377,7 +433,7 @@ button {
 
 .file-list {
   position: relative;
-  overflow: hidden auto;
+  overflow: auto;
   outline: none;
 }
 
