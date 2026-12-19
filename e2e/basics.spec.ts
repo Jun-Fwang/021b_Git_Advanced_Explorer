@@ -360,3 +360,47 @@ test('Enter on several items goes into the first chosen folder (F-3)', async ({ 
   await page.keyboard.press('Enter');
   await expect(panel(page, 1).getByLabel('주소')).toHaveValue('C:\\Users\\demo\\Documents\\예산');
 });
+
+test('Ctrl+Z and the undo button take back a rename, a move and a copy (F-9)', async ({ page }) => {
+  // Rename, then Ctrl+Z.
+  await row(page, 1, '백업').click();
+  await page.keyboard.press('F2');
+  await list(page, 1).getByLabel('새 이름').fill('백업 옛날');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 1, '백업 옛날')).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(row(page, 1, '백업')).toBeVisible();
+  await expect(row(page, 1, '백업 옛날')).toHaveCount(0);
+  // Move (cut and paste) into the left panel, then the toolbar button.
+  await row(page, 1, '백업').click();
+  await page.keyboard.press('Control+X');
+  await row(page, 0, 'Users').click();
+  await page.keyboard.press('Control+V');
+  await expect(row(page, 0, '백업')).toBeVisible();
+  const undoButton = panel(page, 0).getByRole('button', { name: '실행 취소' });
+  await expect(undoButton).toHaveAttribute('title', /'백업' 이동/);
+  await undoButton.click();
+  await expect(row(page, 1, '백업')).toBeVisible();
+  await expect(row(page, 0, '백업')).toHaveCount(0);
+  // Copy, then Ctrl+Z sends the copy to the recycle bin (the confirmation is accepted).
+  await row(page, 1, '백업').click();
+  await page.keyboard.press('Control+C');
+  await row(page, 0, 'Users').click();
+  await page.keyboard.press('Control+V');
+  await expect(row(page, 0, '백업')).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(row(page, 0, '백업')).toHaveCount(0);
+  await expect(row(page, 1, '백업')).toBeVisible();
+  await expect(undoButton).toBeDisabled();
+});
+
+test('toolbar buttons fold, unfold and hide the right panel (021 toolbar)', async ({ page }) => {
+  await panel(page, 1).getByRole('button', { name: '폴더 한 단계 더 펼치기' }).click();
+  await expect(row(page, 1, 'README.md')).toBeVisible();
+  await panel(page, 1).getByRole('button', { name: '폴더 모두 접기' }).click();
+  await expect(row(page, 1, 'README.md')).toHaveCount(0);
+  await panel(page, 0).getByRole('button', { name: '오른쪽 패널 표시' }).click();
+  await expect(panel(page, 1)).toHaveCount(0);
+  await panel(page, 0).getByRole('button', { name: '오른쪽 패널 표시' }).click();
+  await expect(panel(page, 1)).toBeVisible();
+});

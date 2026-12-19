@@ -3,6 +3,7 @@ import { activeTab, currentPath } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { sendListCommand, useExplorer } from './context';
 import { THEME_LABEL, THEMES } from './theme';
+import { describeStep } from '../core/undo';
 import { stepZoom } from '../core/zoom';
 import { checkForUpdate } from './updater';
 
@@ -13,7 +14,7 @@ interface Props {
 
 /** File / View / Help menus (PRD V-1..V-4). */
 export function MenuBar({ version, onShowShortcuts }: Props) {
-  const { workspace, dispatch, settings, updateSettings, clipboard, refresh } = useExplorer();
+  const { workspace, dispatch, settings, updateSettings, clipboard, refresh, nextUndo, undo } = useExplorer();
   const [open, setOpen] = useState<{ name: string; x: number; y: number } | null>(null);
   const side = workspace.focused;
   const panel = workspace.panels[side];
@@ -32,6 +33,12 @@ export function MenuBar({ version, onShowShortcuts }: Props) {
         onClick: () => dispatch({ type: 'closeTab', side, index: panel.active }),
       },
       'separator',
+      {
+        label: nextUndo ? `실행 취소: ${describeStep(nextUndo)}` : '실행 취소',
+        shortcut: 'Ctrl+Z',
+        disabled: !nextUndo,
+        onClick: undo,
+      },
       { label: '새 폴더', shortcut: 'Ctrl+Shift+N', onClick: () => sendListCommand(side, 'newFolder') },
       { label: '붙여넣기', shortcut: 'Ctrl+V', disabled: !clipboard, onClick: () => sendListCommand(side, 'paste') },
       { label: '이름 바꾸기', shortcut: 'F2', onClick: () => sendListCommand(side, 'rename') },

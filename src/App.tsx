@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { baseName, fileSystem, isDesktop, parentPath, type Drive, type TransferProgress } from './core/fs';
+import { baseName, CANCELLED, fileSystem, isDesktop, parentPath, type Drive, type TransferProgress } from './core/fs';
 import {
   activeTab,
   createWorkspace,
@@ -12,13 +12,14 @@ import {
   type Side,
   type Workspace,
 } from './core/workspace';
+import { describeStep, moveBack, pushStep, type UndoStep } from './core/undo';
 import { stepZoom, zoomKey } from './core/zoom';
 import { ExplorerContext, focusList, type Clipboard, type Explorer } from './app/context';
 import { MenuBar } from './app/MenuBar';
 import { ShortcutsDialog } from './app/ShortcutsDialog';
 import { Panel } from './app/Panel';
 import { loadJson, saveJson, STORAGE, useSettings } from './app/settings';
-import { setWindowTitle } from './app/platform';
+import { confirmAction, errorText, setWindowTitle, showError } from './app/platform';
 import { Sidebar } from './app/Sidebar';
 import { useTheme } from './app/theme';
 import { TransferDialog } from './app/TransferDialog';
@@ -158,6 +159,47 @@ function ExplorerApp({ start }: { start: Start }) {
     [],
   );
 
+  const [undoStack, setUndoStack] = useState<UndoStep[]>([]);
+  const recordUndo = useCallback((step: UndoStep) => setUndoStack((s) => pushStep(s, step)), []);
+  const nextUndo = undoStack.at(-1) ?? null;
+
+  /** Ctrl+Z: takes back the last rename, move or copy (PRD F-9). */
+  const undo = useCallback(async () => {
+    const step = undoStack.at(-1);
+    if (!step || busyRef.current) return;
+    setUndoStack((s) => s.slice(0, -1));
+    const fs = fileSystem;
+    try {
+      if (step.kind === 'rename') {
+        const back = await fs.rename(step.path, step.oldName);
+        if (step.isDir) dispatch({ type: 'renamePath', from: step.path, to: back });
+      } else if (step.kind === 'move') {
+        for (const group of moveBack(step.moves)) {
+          const back = await runTransfer(`${describeStep(step)} 되돌리는 중`, (onProgress) =>
+            fs.move(group.sources, group.dest, onProgress),
+          );
+          for (const [i, now] of back.entries()) {
+            // The name was taken where it went (" (2)"): give it its own name back.
+            const original = baseName(group.from[i]);
+            const final = baseName(now) === original ? now : await fs.rename(now, original).catch(() => now);
+            dispatch({ type: 'renamePath', from: group.sources[i], to: final });
+          }
+        }
+      } else {
+        // A copy is taken back by sending the copies to the recycle bin, after asking.
+        if (!(await confirmAction(`${describeStep(step)}을(를) 되돌릴까요? 복사본은 휴지통으로 갑니다.`, '되돌리기'))) {
+          setUndoStack((s) => [...s, step]);
+          return;
+        }
+        await fs.trash(step.created);
+      }
+    } catch (e) {
+      if (errorText(e) !== CANCELLED) await showError(`되돌리지 못했습니다: ${errorText(e)}`);
+    } finally {
+      refresh();
+    }
+  }, [undoStack, runTransfer, refresh]);
+
   const cancelTransfer = () => {
     setTransfer((t) => t && { ...t, cancelling: true });
     void fileSystem.cancelTransfer();
@@ -187,6 +229,7 @@ function ExplorerApp({ start }: { start: Start }) {
       else if (ctrl && key === 'h') updateSettings({ showHidden: !settings.showHidden });
       else if (ctrl && key === 'l') select('.address-input');
       else if (ctrl && key === 'f') select('.filter-input');
+      else if (ctrl && key === 'z' && !typing) void undo();
       else if (key === 'f5') refresh();
       else if (key === 'f1') setShowShortcuts(true);
       else if (e.altKey && key === 'arrowleft') dispatch({ type: 'back', side });
@@ -200,7 +243,7 @@ function ExplorerApp({ start }: { start: Start }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [workspace, settings.showHidden, updateSettings, refresh, busy, changeZoom]);
+  }, [workspace, settings.showHidden, updateSettings, refresh, busy, changeZoom, undo]);
 
   const explorer: Explorer = useMemo(
     () => ({
@@ -215,8 +258,23 @@ function ExplorerApp({ start }: { start: Start }) {
       refresh,
       busy,
       runTransfer,
+      recordUndo,
+      nextUndo,
+      undo: () => void undo(),
     }),
-    [workspace, settings, updateSettings, clipboard, refreshKey, refresh, busy, runTransfer],
+    [
+      workspace,
+      settings,
+      updateSettings,
+      clipboard,
+      refreshKey,
+      refresh,
+      busy,
+      runTransfer,
+      recordUndo,
+      nextUndo,
+      undo,
+    ],
   );
 
   const sides: Side[] = workspace.rightShown ? [0, 1] : [0];

@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { normalizePath, parentPath } from '../core/fs';
+import { describeStep } from '../core/undo';
 import { activeTab, currentPath, type Side } from '../core/workspace';
-import { focusList, useExplorer } from './context';
+import { focusList, sendListCommand, useExplorer } from './context';
 import { showError } from './platform';
 import { FileList } from './FileList';
 import { TabBar } from './TabBar';
 
 /** One side of the window: tabs, navigation bar and the file list of the active tab (PRD T-1). */
 export function Panel({ side }: { side: Side }) {
-  const { fs, workspace, dispatch, refresh } = useExplorer();
+  const { fs, workspace, dispatch, refresh, nextUndo, undo } = useExplorer();
   const panel = workspace.panels[side];
   const tab = activeTab(panel);
   const path = currentPath(tab);
@@ -57,6 +58,40 @@ export function Panel({ side }: { side: Side }) {
         <button title="새로 고침 (F5)" aria-label="새로 고침" onClick={refresh}>
           ⟳
         </button>
+        {/* The tool buttons 021 had next to refresh (user's choice): undo, fold / unfold all, right panel. */}
+        <button
+          title={nextUndo ? `실행 취소: ${describeStep(nextUndo)} (Ctrl+Z)` : '실행 취소 (Ctrl+Z)'}
+          aria-label="실행 취소"
+          disabled={!nextUndo}
+          onClick={undo}
+        >
+          ↶
+        </button>
+        <button
+          title="폴더 모두 접기 (Ctrl+[)"
+          aria-label="폴더 모두 접기"
+          onClick={() => sendListCommand(side, 'foldAll')}
+        >
+          ⊟
+        </button>
+        <button
+          title="폴더 한 단계 더 펼치기 (Ctrl+])"
+          aria-label="폴더 한 단계 더 펼치기"
+          onClick={() => sendListCommand(side, 'unfoldAll')}
+        >
+          ⊞
+        </button>
+        {side === 0 && (
+          <button
+            title={workspace.rightShown ? '오른쪽 패널 숨기기 (Ctrl+D)' : '오른쪽 패널 표시 (Ctrl+D)'}
+            aria-label="오른쪽 패널 표시"
+            aria-pressed={workspace.rightShown}
+            className={workspace.rightShown ? 'on' : ''}
+            onClick={() => dispatch({ type: 'toggleRight' })}
+          >
+            ◫
+          </button>
+        )}
         <AddressBar
           key={`${tab.id}:${path}`}
           path={path}

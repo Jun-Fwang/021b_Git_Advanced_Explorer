@@ -100,6 +100,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     workspace,
     busy,
     runTransfer,
+    recordUndo,
   } = useExplorer();
   const [listing, setListing] = useState<Listing>({ path: '', entries: null, error: null, open: new Map() });
   /** The unfolded folders, read again when the folder is refreshed. */
@@ -343,6 +344,11 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     const done = await runTransfer(label, (onProgress) =>
       mode === 'copy' ? fs.copy(paths, dest, onProgress) : fs.move(paths, dest, onProgress),
     ).finally(() => setTimeout(() => focusList(side)));
+    recordUndo(
+      mode === 'move'
+        ? { kind: 'move', moves: paths.map((from, i) => ({ from, to: done[i] ?? from })) }
+        : { kind: 'copy', created: done },
+    );
     if (mode === 'move') {
       paths.forEach((from, i) => {
         if (done[i] && !samePath(from, done[i])) dispatch({ type: 'renamePath', from, to: done[i] });
@@ -380,6 +386,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     if (!name || name === entry.name) return;
     void attempt(async () => {
       const renamed = await fs.rename(entry.path, name);
+      recordUndo({ kind: 'rename', path: renamed, oldName: entry.name, isDir: entry.isDir });
       pending.current = { paths: [renamed], rename: false };
       // Tabs that show the folder, or a folder inside it, follow the new name; so does an unfolded one.
       if (entry.isDir) {

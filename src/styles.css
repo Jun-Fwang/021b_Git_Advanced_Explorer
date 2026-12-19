@@ -317,6 +317,14 @@ button {
   background: var(--hover);
 }
 
+.nav-bar button {
+  flex: none;
+}
+
+.nav-bar button.on {
+  color: var(--accent);
+}
+
 .nav-bar button:disabled {
   color: var(--fg-muted);
   opacity: 0.45;

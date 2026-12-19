@@ -1,5 +1,6 @@
 import { createContext, useContext, type Dispatch } from 'react';
 import type { FileSystem, TransferProgress } from '../core/fs';
+import type { UndoStep } from '../core/undo';
 import type { Action, Side, Workspace } from '../core/workspace';
 import type { Settings } from './settings';
 
@@ -24,6 +25,11 @@ export interface Explorer {
   busy: boolean;
   /** Runs a copy or move with the progress window (shown when it takes more than a moment). */
   runTransfer: <T>(label: string, work: (onProgress: (p: TransferProgress) => void) => Promise<T>) => Promise<T>;
+  /** Remembers file work for Ctrl+Z (PRD F-9). */
+  recordUndo: (step: UndoStep) => void;
+  /** What Ctrl+Z would take back now, if anything. */
+  nextUndo: UndoStep | null;
+  undo: () => void;
 }
 
 export const ExplorerContext = createContext<Explorer | null>(null);
