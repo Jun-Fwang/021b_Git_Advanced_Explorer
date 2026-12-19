@@ -471,6 +471,27 @@ test('favorites: add from the folder menu, open, reorder, follow a rename, remov
   await expect(favs).toHaveText([/프로젝트2/]);
 });
 
+test('favorites: the star beside the address adds and removes the open folder (S-3)', async ({ page }) => {
+  const favs = page.getByRole('list', { name: '즐겨찾기' }).getByRole('button');
+  const star = (side: 0 | 1) => panel(page, side).getByRole('button', { name: '이 폴더 즐겨찾기' });
+  await expect(star(1)).toHaveAttribute('aria-pressed', 'false');
+  await expect(star(1)).toHaveText('☆');
+  await star(1).click();
+  await expect(star(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(star(1)).toHaveText('★');
+  const address = await panel(page, 1).getByLabel('주소').inputValue();
+  await expect(favs).toHaveCount(1);
+  await expect(favs.first()).toHaveAttribute('title', address);
+  // Opening another folder shows its own state; coming back shows the star again.
+  await row(page, 1, '프로젝트').dblclick();
+  await expect(star(1)).toHaveText('☆');
+  await panel(page, 1).getByRole('button', { name: '뒤로' }).click();
+  await expect(star(1)).toHaveText('★');
+  await star(1).click();
+  await expect(star(1)).toHaveText('☆');
+  await expect(favs).toHaveCount(0);
+});
+
 test('folder sizes: one by its button, all by the toolbar, selection adds them up (F-12)', async ({ page }) => {
   const size = (name: string) => row(page, 1, name).locator('.col-size');
   await expect(size('프로젝트').getByRole('button', { name: '폴더 크기 계산' })).toBeVisible();

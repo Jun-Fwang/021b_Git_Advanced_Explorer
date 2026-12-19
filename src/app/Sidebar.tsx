@@ -132,7 +132,7 @@ export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
         {favorites.length ? (
           <ul aria-label="즐겨찾기">{favorites.map((f, i) => item(baseName(f), f, '⭐', i))}</ul>
         ) : (
-          <p className="side-hint">폴더를 오른쪽 클릭해 즐겨찾기에 추가하세요.</p>
+          <p className="side-hint">주소줄 왼쪽 ☆ 를 누르거나 폴더를 오른쪽 클릭해 즐겨찾기에 추가하세요.</p>
         )}
       </div>
       <h2>💾 드라이브</h2>

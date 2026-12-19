@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { normalizePath, parentPath } from '../core/fs';
+import { addFavorite, removeFavorite } from '../core/favorites';
+import { normalizePath, parentPath, samePath } from '../core/fs';
 import { describeStep } from '../core/undo';
 import { activeTab, currentPath, type Side } from '../core/workspace';
 import { focusList, sendListCommand, useExplorer } from './context';
@@ -9,7 +10,7 @@ import { TabBar } from './TabBar';
 
 /** One side of the window: tabs, navigation bar and the file list of the active tab (PRD T-1). */
 export function Panel({ side }: { side: Side }) {
-  const { fs, workspace, dispatch, refresh, nextUndo, undo } = useExplorer();
+  const { fs, workspace, dispatch, refresh, nextUndo, undo, favorites, setFavorites } = useExplorer();
   const panel = workspace.panels[side];
   const tab = activeTab(panel);
   const path = currentPath(tab);
@@ -20,6 +21,7 @@ export function Panel({ side }: { side: Side }) {
 
   const go = (to: string) => dispatch({ type: 'navigate', side, path: to });
   const up = parentPath(path);
+  const starred = favorites.some((f) => samePath(f, path));
 
   return (
     <section
@@ -55,6 +57,16 @@ export function Panel({ side }: { side: Side }) {
           onClick={() => up && go(up)}
         >
           ⬆
+        </button>
+        {/* Adds or removes the open folder in the sidebar's favorites in one click (PRD S-3). */}
+        <button
+          title={starred ? `즐겨찾기에서 빼기: ${path}` : `즐겨찾기에 추가: ${path}`}
+          aria-label="이 폴더 즐겨찾기"
+          aria-pressed={starred}
+          className={`star-button${starred ? ' on' : ''}`}
+          onClick={() => setFavorites((f) => (starred ? removeFavorite(f, path) : addFavorite(f, path)))}
+        >
+          {starred ? '★' : '☆'}
         </button>
         <AddressBar
           key={`${tab.id}:${path}`}

@@ -461,6 +461,14 @@ button {
   background: var(--nb-hover-bg);
 }
 
+.nav-bar button.star-button {
+  font-size: 17px;
+}
+
+.nav-bar button.star-button.on {
+  color: #e6a700;
+}
+
 .nav-bar button:disabled {
   border-color: var(--nb-off-border);
   background: var(--nb-off-bg);
