@@ -1,15 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import {
-  extensionOf,
-  filterEntries,
-  formatBytes,
-  formatDate,
-  formatSize,
-  freeName,
-  sortEntries,
-  typeLabel,
-} from '../core/entries';
+import { extensionOf, buildRows, formatBytes, formatDate, formatSize, freeName, typeLabel } from '../core/entries';
 import { COLUMN_LABELS, gridColumns, totalWidth, type ColumnKey } from '../core/columns';
 import { addFavorite, removeFavorite } from '../core/favorites';
 import { getMemo } from '../core/memos';
@@ -58,11 +49,6 @@ interface Listing {
 }
 
 /** A line of the list: an item of the folder, or of a folder unfolded under it. */
-interface Row {
-  entry: FsEntry;
-  depth: number;
-}
-
 /** "Unfold all" (Ctrl+]) opens at most this many folders at a time, one level per press. */
 const UNFOLD_AT_ONCE = 300;
 
@@ -107,6 +93,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     favorites,
     setFavorites,
     pathMoved,
+    showDirs,
   } = useExplorer();
   const [listing, setListing] = useState<Listing>({ path: '', entries: null, error: null, open: new Map() });
   /** The unfolded folders, read again when the folder is refreshed. */
@@ -199,23 +186,14 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     };
   }, [fs, path, refreshKey, dispatch, side]);
 
-  const top = useMemo(
-    () => sortEntries(filterEntries(listing.entries ?? [], filter, settings.showHidden), settings.sort),
-    [listing.entries, filter, settings.showHidden, settings.sort],
+  const openDirs = [...listing.open.keys()].join('|');
+  useEffect(() => showDirs(side, [path, ...(openDirs ? openDirs.split('|') : [])]), [side, path, openDirs, showDirs]);
+
+  // The name filter also looks inside unfolded folders (as in 021).
+  const rows = useMemo(
+    () => buildRows(listing.entries ?? [], listing.open, filter, settings.showHidden, settings.sort),
+    [listing.entries, listing.open, filter, settings.showHidden, settings.sort],
   );
-  // The name filter applies to the folder itself; unfolded folders show all they hold.
-  const rows = useMemo(() => {
-    const out: Row[] = [];
-    const add = (entries: FsEntry[], depth: number) => {
-      for (const entry of entries) {
-        out.push({ entry, depth });
-        const inside = entry.isDir ? listing.open.get(key(entry.path)) : undefined;
-        if (inside) add(sortEntries(filterEntries(inside, '', settings.showHidden), settings.sort), depth + 1);
-      }
-    };
-    add(top, 0);
-    return out;
-  }, [top, listing.open, settings.showHidden, settings.sort]);
   const view = useMemo(() => rows.map((r) => r.entry), [rows]);
   const indexOf = (p: string | null) => (p ? view.findIndex((e) => e.path === p) : -1);
   const cursor = Math.max(0, indexOf(cursorPath));
@@ -879,7 +857,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         </div>
       </div>
       <div className="panel-status">
-        {listing.entries ? `항목 ${top.length}개` : loading ? '읽는 중…' : ''}
+        {listing.entries ? `항목 ${rows.filter((r) => r.depth === 0).length}개` : loading ? '읽는 중…' : ''}
         {notice && samePath(notice.path, path) && ` · ${notice.text}`}
         {chosen.length > 0 && ` · ${chosen.length}개 선택${chosenBytes ? ` (${formatBytes(chosenBytes)})` : ''}`}
         {sizing && (

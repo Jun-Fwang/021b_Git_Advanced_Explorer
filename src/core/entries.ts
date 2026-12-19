@@ -44,6 +44,47 @@ export function filterEntries(entries: readonly FsEntry[], text: string, showHid
   return entries.filter((e) => (showHidden || !e.hidden) && (!needle || e.name.toLowerCase().includes(needle)));
 }
 
+/** A line of the file list: an item and how deep it sits under the shown folder. */
+export interface Row {
+  entry: FsEntry;
+  depth: number;
+}
+
+/**
+ * The lines of the list: the folder's items with the unfolded folders' contents under them.
+ * The name filter looks inside unfolded folders too (as in 021): a folder stays when its name
+ * matches or something under it does, and a folder whose name matches shows all it holds.
+ * `open` maps a lowercase folder path to what it holds.
+ */
+export function buildRows(
+  entries: readonly FsEntry[],
+  open: ReadonlyMap<string, readonly FsEntry[]>,
+  text: string,
+  showHidden: boolean,
+  order: SortOrder,
+): Row[] {
+  const needle = text.trim().toLowerCase();
+  const matches = (e: FsEntry) => e.name.toLowerCase().includes(needle);
+  const out: Row[] = [];
+  /** Adds the rows of `items`; returns whether any was added. */
+  const add = (items: readonly FsEntry[], depth: number, filtered: boolean, into: Row[]): boolean => {
+    let any = false;
+    for (const entry of sortEntries(filterEntries(items, '', showHidden), order)) {
+      const inside = entry.isDir ? open.get(entry.path.toLowerCase()) : undefined;
+      const hit = !filtered || matches(entry);
+      const below: Row[] = [];
+      const anyBelow = inside ? add(inside, depth + 1, filtered && !hit, below) : false;
+      if (hit || anyBelow) {
+        into.push({ entry, depth }, ...below);
+        any = true;
+      }
+    }
+    return any;
+  };
+  add(entries, 0, needle !== '', out);
+  return out;
+}
+
 /** Like Windows Explorer: files in whole KB, rounded up; folders show nothing. */
 export function formatSize(entry: Pick<FsEntry, 'isDir' | 'size'>): string {
   if (entry.isDir) return '';

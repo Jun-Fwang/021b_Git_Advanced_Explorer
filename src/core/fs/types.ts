@@ -67,6 +67,10 @@ export interface FileSystem {
   /** Adds up a folder (PRD F-12); `cancelSizes` stops it with `CANCELLED`. */
   folderSize(path: string): Promise<FolderSize>;
   cancelSizes(): Promise<void>;
+  /** Watches exactly these folders, not their subfolders (PRD F-14). */
+  watch(dirs: string[]): Promise<void>;
+  /** Calls `listener` with the folders whose contents changed (by any program); returns the unsubscribe. */
+  onChange(listener: (dirs: string[]) => void): () => void;
   /** Sends to the recycle bin. */
   trash(paths: string[]): Promise<void>;
   /** Opens a file with its default program. */

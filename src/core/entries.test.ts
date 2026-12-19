@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterEntries, formatBytes, formatSize, freeName, sortEntries, typeLabel } from './entries';
+import { buildRows, filterEntries, formatBytes, formatSize, freeName, sortEntries, typeLabel } from './entries';
 import type { FsEntry } from './fs/types';
 
 const entry = (name: string, isDir = false, size = 0, modified = 0, hidden = false): FsEntry => ({
@@ -43,6 +43,23 @@ describe('entries', () => {
     expect(filterEntries(items, 'txt', false).map((e) => e.name)).toEqual(['a.txt', 'B.TXT']);
     expect(filterEntries(items, '', true)).toHaveLength(3);
     expect(filterEntries(items, 'b', false).map((e) => e.name)).toEqual(['B.TXT']);
+  });
+
+  it('builds rows with unfolded folders, and the filter looks inside them', () => {
+    const order = { key: 'name' as const, desc: false };
+    const top = [entry('src', true), entry('docs', true), entry('readme.md')];
+    const open = new Map([
+      ['c:\\src', [entry('main.ts'), entry('util', true)]],
+      ['c:\\util', [entry('readme.txt')]],
+      ['c:\\docs', [entry('guide.md')]],
+    ]);
+    const names = (text: string) => buildRows(top, open, text, false, order).map((r) => `${r.depth}${r.entry.name}`);
+    expect(names('')).toEqual(['0docs', '1guide.md', '0src', '1util', '2readme.txt', '1main.ts', '0readme.md']);
+    // A match deep inside keeps the folders on the way; others go.
+    expect(names('readme')).toEqual(['0src', '1util', '2readme.txt', '0readme.md']);
+    // A folder whose name matches shows everything it holds.
+    expect(names('doc')).toEqual(['0docs', '1guide.md']);
+    expect(names('zzz')).toEqual([]);
   });
 
   it('formats sizes like Windows Explorer', () => {

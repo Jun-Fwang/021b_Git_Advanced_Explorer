@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import type { Drive, FileSystem, FolderSize, FsEntry, TransferProgress } from './types';
 
 /** Rust commands reject with a plain message string; turn it into an Error. */
@@ -35,6 +36,11 @@ export const tauriFs: FileSystem = {
     call<string[]>('unzip', { path, intoFolder, onProgress: progressChannel(onProgress) }),
   folderSize: (path) => call<FolderSize>('folder_size', { path }),
   cancelSizes: () => call<void>('cancel_sizes'),
+  watch: (dirs) => call<void>('watch_dirs', { dirs }),
+  onChange: (listener) => {
+    const stop = listen<string[]>('fs-changed', (e) => listener(e.payload));
+    return () => void stop.then((unlisten) => unlisten());
+  },
   trash: (paths) => call<void>('trash_paths', { paths }),
   open: (path) => call<void>('open_path', { path }),
   reveal: (path) => call<void>('reveal_path', { path }),

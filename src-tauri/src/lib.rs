@@ -1,5 +1,6 @@
 mod archive;
 mod fs_ops;
+mod watch;
 
 use fs_ops::{Drive, Entry, FolderSize};
 use serde::Serialize;
@@ -8,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
+use tauri::{Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 
 /// Runs file-system work off the main thread so a slow disk or a big copy
@@ -269,11 +271,25 @@ fn is_portable() -> bool {
         .unwrap_or(false)
 }
 
+/// Watches exactly these folders from now on; changes come as the `fs-changed` event (PRD F-14).
+#[tauri::command]
+fn watch_dirs(dirs: Vec<String>, watching: tauri::State<'_, watch::Watching>) {
+    watching.set_dirs(paths(dirs));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(CancelFlag::default())
         .manage(SizeCancel::default())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let watching = watch::Watching::new(move |dirs| {
+                let _ = handle.emit("fs-changed", dirs);
+            })?;
+            app.manage(watching);
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // Checks GitHub Releases for a newer version (latest.json, signed).
@@ -292,6 +308,7 @@ pub fn run() {
             unzip,
             folder_size,
             cancel_sizes,
+            watch_dirs,
             trash_paths,
             open_path,
             reveal_path,

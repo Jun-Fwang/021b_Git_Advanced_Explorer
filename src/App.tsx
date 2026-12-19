@@ -138,6 +138,31 @@ function ExplorerApp({ start }: { start: Start }) {
     return () => window.removeEventListener('wheel', onWheel);
   }, [changeZoom]);
 
+  // Folder watching (PRD F-14): the folders both lists show; a change made by another program
+  // refreshes them. Not during a copy or move: it refreshes when it ends anyway.
+  const [shownDirs, setShownDirs] = useState<[string[], string[]]>([[], []]);
+  const showDirs = useCallback(
+    (side: Side, dirs: string[]) =>
+      setShownDirs((old) => {
+        if (old[side].join('|') === dirs.join('|')) return old;
+        const next: [string[], string[]] = [...old];
+        next[side] = dirs;
+        return next;
+      }),
+    [],
+  );
+  const watchList = [...new Set([...shownDirs[0], ...(workspace.rightShown ? shownDirs[1] : [])])].join('|');
+  useEffect(() => {
+    fileSystem.watch(watchList ? watchList.split('|') : []).catch(() => {});
+  }, [watchList]);
+  useEffect(
+    () =>
+      fileSystem.onChange(() => {
+        if (!busyRef.current) refresh();
+      }),
+    [refresh],
+  );
+
   // Another program may have changed the folders while the window was in the background.
   useEffect(() => {
     window.addEventListener('focus', refresh);
@@ -281,6 +306,7 @@ function ExplorerApp({ start }: { start: Start }) {
       favorites,
       setFavorites: setFavoritesState,
       pathMoved,
+      showDirs,
     }),
     [
       workspace,
@@ -299,6 +325,7 @@ function ExplorerApp({ start }: { start: Start }) {
       favorites,
       setFavoritesState,
       pathMoved,
+      showDirs,
     ],
   );
 

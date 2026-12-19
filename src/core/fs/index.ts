@@ -11,3 +11,6 @@ export * from './paths';
 export const isDesktop = isTauri();
 
 export const fileSystem: FileSystem = isDesktop ? tauriFs : createMemoryFs();
+
+// The browser demo and the e2e tests change the demo disk from "outside" through this.
+if (!isDesktop) (globalThis as { demoFs?: FileSystem }).demoFs = fileSystem;

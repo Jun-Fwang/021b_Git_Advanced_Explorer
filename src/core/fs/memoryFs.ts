@@ -1,5 +1,5 @@
 import { freeName } from '../entries';
-import { isWithin, joinPath, normalizePath, parentPath } from './paths';
+import { baseName, isWithin, joinPath, normalizePath, parentPath, samePath } from './paths';
 import type { Drive, FileSystem, FsEntry } from './types';
 
 /**
@@ -72,7 +72,13 @@ class FsError extends Error {}
 
 const DEMO_LABELS: Record<string, string> = { 'D:\\': '자료' };
 
-export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, home = 'C:\\Users\\demo'): FileSystem {
+/** The demo disk, plus a way to change it as another program would (to show folder watching). */
+export type MemoryFs = FileSystem & {
+  /** Puts a file at `path` from outside the app; watched folders are told. */
+  outsideWrite(path: string, size?: number): void;
+};
+
+export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, home = 'C:\\Users\\demo'): MemoryFs {
   const roots = new Map(
     Object.entries(drives).map(([root, spec]) => [root.toLowerCase(), build(root, spec, DEMO_TIME)]),
   );
@@ -137,7 +143,26 @@ export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, ho
     });
   }
 
+  const listeners = new Set<(dirs: string[]) => void>();
+  let watched: string[] = [];
+
   return {
+    watch: (dirs) => run(() => void (watched = dirs.map(normalizePath))),
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    outsideWrite: (path, size = 1000) => {
+      const dir = parentPath(path);
+      if (!dir) return;
+      const parent = folder(dir);
+      const name = baseName(path);
+      parent.children = [
+        ...(parent.children ?? []).filter((c) => c.name !== name),
+        { name, isDir: false, size, modified: now() },
+      ];
+      if (watched.some((w) => samePath(w, dir))) setTimeout(() => listeners.forEach((l) => l([dir])), 50);
+    },
     listDir: (path) =>
       run(() =>
         (folder(path).children ?? []).map((c): FsEntry => ({

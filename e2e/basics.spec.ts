@@ -498,3 +498,26 @@ test('zip: pack a folder, name it, unpack into a new folder and next to it (F-11
   await page.getByRole('menuitem', { name: '여기에 압축 풀기' }).click();
   await expect(row(page, 1, '프로젝트 (2)')).toBeVisible();
 });
+
+test('the name filter looks inside unfolded folders (F-14 filter)', async ({ page }) => {
+  await row(page, 1, '프로젝트').locator('.twisty').click();
+  await row(page, 1, 'src').locator('.twisty').click();
+  await expect(row(page, 1, 'main.ts')).toBeVisible();
+  await panel(page, 1).getByLabel('이름 필터').fill('main');
+  // The folders on the way stay; what does not match goes.
+  await expect(list(page, 1).getByRole('row')).toHaveText([/프로젝트/, /src/, /main\.ts/]);
+  await panel(page, 1).getByLabel('이름 필터').fill('');
+  await expect(row(page, 1, '백업')).toBeVisible();
+});
+
+test('a file another program puts in a shown folder appears by itself (F-14)', async ({ page }) => {
+  await row(page, 1, '프로젝트').locator('.twisty').click();
+  await expect(row(page, 1, 'README.md')).toBeVisible();
+  await page.evaluate(() => {
+    const fs = (globalThis as unknown as { demoFs: { outsideWrite(p: string): void } }).demoFs;
+    fs.outsideWrite('D:\\새 보고서.txt');
+    fs.outsideWrite('D:\\프로젝트\\안쪽 메모.txt');
+  });
+  await expect(row(page, 1, '새 보고서.txt')).toBeVisible();
+  await expect(row(page, 1, '안쪽 메모.txt')).toBeVisible();
+});

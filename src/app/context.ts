@@ -40,6 +40,8 @@ export interface Explorer {
   setFavorites: (change: (list: Favorites) => Favorites) => void;
   /** An item went from `from` to `to` (renamed, moved, or copied): its notes and favorites follow. */
   pathMoved: (from: string, to: string, copy?: boolean) => void;
+  /** The folders a panel's list shows (its folder and the unfolded ones), to watch them (PRD F-14). */
+  showDirs: (side: Side, dirs: string[]) => void;
 }
 
 export const ExplorerContext = createContext<Explorer | null>(null);
