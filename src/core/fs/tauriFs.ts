@@ -1,5 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { Drive, FileSystem, FsEntry, TransferProgress } from './types';
+import type { Drive, FileSystem, FolderSize, FsEntry, TransferProgress } from './types';
 
 /** Rust commands reject with a plain message string; turn it into an Error. */
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -29,6 +29,12 @@ export const tauriFs: FileSystem = {
   move: (sources, dest, onProgress) =>
     call<string[]>('move_paths', { sources, dest, onProgress: progressChannel(onProgress) }),
   cancelTransfer: () => call<void>('cancel_transfer'),
+  zip: (sources, dir, name, onProgress) =>
+    call<string>('zip_paths', { sources, dir, name, onProgress: progressChannel(onProgress) }),
+  unzip: (path, intoFolder, onProgress) =>
+    call<string[]>('unzip', { path, intoFolder, onProgress: progressChannel(onProgress) }),
+  folderSize: (path) => call<FolderSize>('folder_size', { path }),
+  cancelSizes: () => call<void>('cancel_sizes'),
   trash: (paths) => call<void>('trash_paths', { paths }),
   open: (path) => call<void>('open_path', { path }),
   reveal: (path) => call<void>('reveal_path', { path }),

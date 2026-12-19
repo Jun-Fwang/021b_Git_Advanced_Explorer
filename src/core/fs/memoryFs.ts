@@ -14,6 +14,8 @@ export interface MemoryNode {
   modified: number;
   hidden?: boolean;
   children?: MemoryNode[];
+  /** What a demo `.zip` holds. */
+  archive?: MemoryNode[];
 }
 
 /** Tree description: an object is a folder, a number is a file of that many bytes. */
@@ -25,8 +27,16 @@ const DEMO_TIME = Date.UTC(2026, 11, 1, 3, 0);
 const HIDDEN = new Set(['appdata', 'desktop.ini']);
 const hidden = (name: string) => HIDDEN.has(name.toLowerCase());
 
+/** What the demo archives hold. */
+const DEMO_ARCHIVES: Record<string, TreeSpec> = { 'setup.zip': { 'setup.exe': 5_000_000, '읽어 보기.txt': 2_000 } };
+
 function build(name: string, spec: TreeSpec | number, time: number): MemoryNode {
-  if (typeof spec === 'number') return { name, isDir: false, size: spec, modified: time, hidden: hidden(name) };
+  if (typeof spec === 'number') {
+    const node: MemoryNode = { name, isDir: false, size: spec, modified: time, hidden: hidden(name) };
+    const inside = DEMO_ARCHIVES[name.toLowerCase()];
+    if (inside) node.archive = Object.entries(inside).map(([n, s]) => build(n, s, time));
+    return node;
+  }
   return {
     name,
     isDir: true,
@@ -175,6 +185,63 @@ export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, ho
     copy: (sources, dest) => run(() => transfer(sources, dest, true)),
     move: (sources, dest) => run(() => transfer(sources, dest, false)),
     cancelTransfer: () => Promise.resolve(),
+    zip: (sources, dir, name) =>
+      run(() => {
+        checkName(name);
+        const target = folder(dir);
+        const nodes = sources.map((src) => {
+          const node = find(src);
+          if (!node) throw new FsError(`항목을 찾을 수 없습니다: ${src}`);
+          return clone(node);
+        });
+        const zipName = freeName(`${name.trim()}.zip`, false, target.children?.map((c) => c.name) ?? []);
+        const total = (n: MemoryNode): number =>
+          n.isDir ? (n.children ?? []).reduce((s, c) => s + total(c), 0) : n.size;
+        const size = Math.round(nodes.reduce((s, n) => s + total(n), 0) * 0.6);
+        target.children = [
+          ...(target.children ?? []),
+          { name: zipName, isDir: false, size, modified: now(), archive: nodes },
+        ];
+        return joinPath(normalizePath(dir), zipName);
+      }),
+    unzip: (path, intoFolder) =>
+      run(() => {
+        const node = find(path);
+        const dir = parentPath(path);
+        if (!node?.archive || !dir) throw new FsError(`ZIP 파일을 읽을 수 없습니다: ${path}`);
+        const parent = folder(dir);
+        let base = parent;
+        let basePath = normalizePath(dir);
+        if (intoFolder) {
+          const stem = node.name.replace(/\.zip$/i, '');
+          const name = freeName(stem, true, parent.children?.map((c) => c.name) ?? []);
+          base = { name, isDir: true, size: 0, modified: now(), children: [] };
+          parent.children = [...(parent.children ?? []), base];
+          basePath = joinPath(basePath, name);
+          for (const item of node.archive) base.children!.push(clone(item));
+          return [basePath];
+        }
+        return node.archive.map((item) => {
+          const copy = clone(item);
+          copy.name = freeName(item.name, item.isDir, base.children?.map((c) => c.name) ?? []);
+          base.children = [...(base.children ?? []), copy];
+          return joinPath(basePath, copy.name);
+        });
+      }),
+    folderSize: (path) =>
+      run(() => {
+        const sum = (n: MemoryNode): { bytes: number; files: number; folders: number } =>
+          n.isDir
+            ? (n.children ?? [])
+                .map(sum)
+                .reduce(
+                  (a, b) => ({ bytes: a.bytes + b.bytes, files: a.files + b.files, folders: a.folders + b.folders }),
+                  { bytes: 0, files: 0, folders: 1 },
+                )
+            : { bytes: n.size, files: 1, folders: 0 };
+        return { ...sum(folder(path)), errors: 0 };
+      }),
+    cancelSizes: () => Promise.resolve(),
     trash: (paths) =>
       run(() => {
         for (const p of paths) detach(p);

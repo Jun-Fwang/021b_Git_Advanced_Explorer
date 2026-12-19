@@ -20,7 +20,7 @@ pub struct Entry {
     pub hidden: bool,
 }
 
-fn path_string(p: &Path) -> String {
+pub(crate) fn path_string(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
@@ -328,6 +328,119 @@ impl<'a> Walker<'a> {
     }
 }
 
+impl Walker<'_> {
+    /// Adds up `src`: files and their bytes; folders that cannot be read are counted, not fatal.
+    fn size(&mut self, src: &Path, total: &mut FolderSize) -> io::Result<()> {
+        if self.progress.cancelled() {
+            return Err(cancelled());
+        }
+        let meta = match fs::metadata(src) {
+            Ok(m) => m,
+            Err(_) => {
+                total.errors += 1;
+                return Ok(());
+            }
+        };
+        if !meta.is_dir() {
+            total.files += 1;
+            total.bytes += meta.len();
+            return Ok(());
+        }
+        match self.enter(src) {
+            Ok(true) => {}
+            Ok(false) => return Ok(()),
+            Err(_) => {
+                total.errors += 1;
+                return Ok(());
+            }
+        }
+        total.folders += 1;
+        let result = match fs::read_dir(src) {
+            Ok(items) => items
+                .flatten()
+                .try_for_each(|item| self.size(&item.path(), total)),
+            Err(_) => {
+                total.errors += 1;
+                Ok(())
+            }
+        };
+        self.open.pop();
+        result
+    }
+
+    /// Calls `f(path, name inside the archive, is_dir)` for `src` and all it holds,
+    /// with the same link-loop rule as a copy. `rel` uses `/`, as zip names do.
+    fn visit(
+        &mut self,
+        src: &Path,
+        rel: &str,
+        f: &mut dyn FnMut(&Path, &str, bool) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if !src.is_dir() {
+            if self.progress.cancelled() {
+                return Err(cancelled());
+            }
+            f(src, rel, false)?;
+            self.progress.file_done(src);
+            return Ok(());
+        }
+        if !self.enter(src)? {
+            return Ok(());
+        }
+        let result = f(src, rel, true).and_then(|()| {
+            let mut items: Vec<_> = fs::read_dir(src)?.collect::<io::Result<_>>()?;
+            items.sort_by_key(|i| i.file_name());
+            for item in items {
+                let name = item.file_name().to_string_lossy().into_owned();
+                self.visit(&item.path(), &format!("{rel}/{name}"), f)?;
+            }
+            Ok(())
+        });
+        self.open.pop();
+        result
+    }
+}
+
+/// What a folder holds, for the size column (PRD F-12).
+#[derive(Debug, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSize {
+    pub bytes: u64,
+    pub files: u64,
+    /// Folders inside, the folder itself included.
+    pub folders: u64,
+    /// Items that could not be read (no access, gone meanwhile).
+    pub errors: u64,
+}
+
+/// Adds up a folder (PRD F-12); stops with `CANCELLED` when the progress says so.
+pub fn folder_size(path: &Path, progress: &mut dyn Progress) -> Result<FolderSize, String> {
+    if !path.is_dir() {
+        return Err(format!("폴더가 아닙니다: {}", path_string(path)));
+    }
+    let mut total = FolderSize::default();
+    Walker::new(progress)
+        .size(path, &mut total)
+        .map_err(|e| describe(&path_string(path), e))?;
+    Ok(total)
+}
+
+/// Walks `sources` for an archive: each source by its own name at the top.
+pub(crate) fn walk(
+    sources: &[PathBuf],
+    progress: &mut dyn Progress,
+    f: &mut dyn FnMut(&Path, &str, bool) -> io::Result<()>,
+) -> Result<(), String> {
+    let mut walker = Walker::new(progress);
+    for src in sources {
+        let name = item_name(src)?;
+        walker
+            .visit(src, &name, f)
+            .map_err(|e| describe(&name, e))?;
+    }
+    Ok(())
+}
+
 /// How many files a copy of `sources` goes through (for the progress bar).
 pub fn count_files(sources: &[PathBuf]) -> u64 {
     let mut silent = Silent;
@@ -346,7 +459,7 @@ fn item_name(src: &Path) -> Result<String, String> {
         })
 }
 
-fn describe(name: &str, e: io::Error) -> String {
+pub(crate) fn describe(name: &str, e: io::Error) -> String {
     if e.kind() == io::ErrorKind::Interrupted {
         CANCELLED.into()
     } else {
@@ -534,6 +647,26 @@ mod tests {
         );
         assert!(entries[1].is_dir);
         assert!(entries[0].modified.is_some());
+    }
+
+    #[test]
+    fn folder_size_adds_up_files_and_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("크기");
+        fs::create_dir_all(root.join("안").join("더 안")).unwrap();
+        fs::write(root.join("a.bin"), vec![0u8; 1000]).unwrap();
+        fs::write(root.join("안").join("b.bin"), vec![0u8; 24]).unwrap();
+        let size = folder_size(&root, &mut Silent).unwrap();
+        assert_eq!(
+            size,
+            FolderSize {
+                bytes: 1024,
+                files: 2,
+                folders: 3,
+                errors: 0
+            }
+        );
+        assert!(folder_size(&root.join("a.bin"), &mut Silent).is_err());
     }
 
     #[test]

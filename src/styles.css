@@ -776,3 +776,24 @@ body.dragging * {
 .memo-input {
   width: 100%;
 }
+
+.size-count,
+.status-stop {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.size-count:hover,
+.status-stop:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.size-busy {
+  color: var(--fg-muted);
+}

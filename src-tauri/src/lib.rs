@@ -1,6 +1,7 @@
+mod archive;
 mod fs_ops;
 
-use fs_ops::{Drive, Entry};
+use fs_ops::{Drive, Entry, FolderSize};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -141,6 +142,69 @@ fn cancel_transfer(flag: tauri::State<'_, CancelFlag>) {
     flag.0.store(true, Ordering::Relaxed);
 }
 
+/// Packs into `dir\name.zip` with the progress window (PRD F-11).
+#[tauri::command]
+async fn zip_paths(
+    sources: Vec<String>,
+    dir: String,
+    name: String,
+    on_progress: Channel<TransferProgress>,
+    flag: tauri::State<'_, CancelFlag>,
+) -> Result<String, String> {
+    let mut progress = progress(on_progress, &flag);
+    blocking(move || {
+        let sources = paths(sources);
+        progress.total = fs_ops::count_files(&sources);
+        archive::zip_paths(&sources, dir.as_ref(), &name, &mut progress)
+    })
+    .await
+}
+
+/// Unpacks next to the archive, or into a new folder named after it (PRD F-11).
+#[tauri::command]
+async fn unzip(
+    path: String,
+    into_folder: bool,
+    on_progress: Channel<TransferProgress>,
+    flag: tauri::State<'_, CancelFlag>,
+) -> Result<Vec<String>, String> {
+    let mut progress = progress(on_progress, &flag);
+    blocking(move || {
+        progress.total = archive::count_entries(path.as_ref());
+        archive::unzip(path.as_ref(), into_folder, &mut progress)
+    })
+    .await
+}
+
+/// Set by the size column's stop button; separate from copies, which may run meanwhile.
+#[derive(Default)]
+struct SizeCancel(Arc<AtomicBool>);
+
+struct SizeProgress(Arc<AtomicBool>);
+
+impl fs_ops::Progress for SizeProgress {
+    fn cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+    fn file_done(&mut self, _path: &Path) {}
+}
+
+/// Adds up a folder for the size column (PRD F-12).
+#[tauri::command]
+async fn folder_size(
+    path: String,
+    flag: tauri::State<'_, SizeCancel>,
+) -> Result<FolderSize, String> {
+    flag.0.store(false, Ordering::Relaxed);
+    let mut progress = SizeProgress(flag.0.clone());
+    blocking(move || fs_ops::folder_size(path.as_ref(), &mut progress)).await
+}
+
+#[tauri::command]
+fn cancel_sizes(flag: tauri::State<'_, SizeCancel>) {
+    flag.0.store(true, Ordering::Relaxed);
+}
+
 /// Deletes to the Windows recycle bin (never a permanent delete), so it can be restored there.
 #[tauri::command]
 async fn trash_paths(paths: Vec<String>) -> Result<(), String> {
@@ -209,6 +273,7 @@ fn is_portable() -> bool {
 pub fn run() {
     tauri::Builder::default()
         .manage(CancelFlag::default())
+        .manage(SizeCancel::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // Checks GitHub Releases for a newer version (latest.json, signed).
@@ -223,6 +288,10 @@ pub fn run() {
             copy_paths,
             move_paths,
             cancel_transfer,
+            zip_paths,
+            unzip,
+            folder_size,
+            cancel_sizes,
             trash_paths,
             open_path,
             reveal_path,

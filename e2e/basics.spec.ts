@@ -464,3 +464,31 @@ test('favorites: add from the folder menu, open, reorder, follow a rename, remov
   await page.getByRole('menuitem', { name: '즐겨찾기에서 제거' }).click();
   await expect(favs).toHaveText([/프로젝트2/]);
 });
+
+test('folder sizes: one by its button, all by the toolbar, selection adds them up (F-12)', async ({ page }) => {
+  const size = (name: string) => row(page, 1, name).locator('.col-size');
+  await expect(size('프로젝트').getByRole('button', { name: '폴더 크기 계산' })).toBeVisible();
+  await size('프로젝트').getByRole('button', { name: '폴더 크기 계산' }).click();
+  await expect(size('프로젝트')).toHaveText(/MB/);
+  await expect(size('백업').getByRole('button')).toBeVisible();
+  await panel(page, 1).getByRole('button', { name: '폴더 크기 모두 계산' }).click();
+  await expect(size('백업')).toHaveText(/0/);
+  await row(page, 1, '프로젝트').click();
+  await expect(panel(page, 1).locator('.panel-status')).toContainText('MB');
+});
+
+test('zip: pack a folder, name it, unpack into a new folder and next to it (F-11)', async ({ page }) => {
+  await row(page, 1, '프로젝트').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'ZIP으로 압축' }).click();
+  const name = list(page, 1).getByLabel('새 이름');
+  await expect(name).toHaveValue('프로젝트.zip');
+  await name.fill('묶음.zip');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 1, '묶음.zip')).toBeVisible();
+  await row(page, 1, '묶음.zip').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: "'묶음' 폴더에 압축 풀기" }).click();
+  await expect(row(page, 1, '묶음')).toBeVisible();
+  await row(page, 1, '묶음.zip').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '여기에 압축 풀기' }).click();
+  await expect(row(page, 1, '프로젝트 (2)')).toBeVisible();
+});

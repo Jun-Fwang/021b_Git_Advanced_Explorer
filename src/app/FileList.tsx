@@ -13,7 +13,7 @@ import {
 import { COLUMN_LABELS, gridColumns, totalWidth, type ColumnKey } from '../core/columns';
 import { addFavorite, removeFavorite } from '../core/favorites';
 import { getMemo } from '../core/memos';
-import { baseName, CANCELLED, isWithin, parentPath, samePath, type FsEntry } from '../core/fs';
+import { baseName, CANCELLED, isWithin, parentPath, samePath, type FolderSize, type FsEntry } from '../core/fs';
 import type { Side } from '../core/workspace';
 import { ColumnHeader } from './ColumnHeader';
 import { ContextMenu, type MenuItem } from './ContextMenu';
@@ -117,6 +117,15 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
   const [cursorPath, setCursorPath] = useState<string | null>(null);
   const [anchorPath, setAnchorPath] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  /** Folder sizes worked out in this folder, by path; 'busy' while one is being added up (PRD F-12). */
+  const [sizes, setSizes] = useState<ReadonlyMap<string, FolderSize | 'busy'>>(new Map());
+  /** Folders left to add up after "calculate all", and whether the stop button was pressed. */
+  const [sizing, setSizing] = useState<{ done: number; total: number } | null>(null);
+  const stopSizing = useRef(false);
+  useEffect(() => {
+    setSizes(new Map());
+    stopSizing.current = true;
+  }, [path]);
   /** The item whose memo is being edited (PRD F-10). */
   const [memoEditing, setMemoEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -345,6 +354,64 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     if (ok) await attempt(() => fs.trash(inside.map((e) => e.path)));
   }
 
+  /** Adds up folders one by one for the size column; the status bar shows how far and can stop it (PRD F-12). */
+  async function sizeFolders(folders: string[]) {
+    const todo = folders.filter((f) => !sizes.has(key(f)));
+    if (!todo.length || sizing) return;
+    stopSizing.current = false;
+    setSizing({ done: 0, total: todo.length });
+    for (const [i, folder] of todo.entries()) {
+      if (stopSizing.current) break;
+      setSizes((m) => new Map(m).set(key(folder), 'busy'));
+      try {
+        const size = await fs.folderSize(folder);
+        setSizes((m) => new Map(m).set(key(folder), size));
+      } catch (e) {
+        setSizes((m) => {
+          const next = new Map(m);
+          next.delete(key(folder));
+          return next;
+        });
+        if (errorText(e) === CANCELLED) break;
+        if (todo.length === 1) await showError(errorText(e));
+      }
+      setSizing({ done: i + 1, total: todo.length });
+    }
+    setSizing(null);
+  }
+
+  function stopSizes() {
+    stopSizing.current = true;
+    void fs.cancelSizes();
+  }
+
+  /** Packs the items into a ZIP next to them, then lets the user name it (PRD F-11). */
+  async function zipItems(items: FsEntry[]) {
+    const first = items[0];
+    const name =
+      items.length === 1 ? (first.isDir ? first.name : first.name.replace(/\.[^.]+$/, '')) : baseName(path) || '압축';
+    const what = items.length === 1 ? `'${first.name}'` : `${items.length}개 항목`;
+    const made = await runTransfer(`${what}을(를) 압축하는 중`, (onProgress) =>
+      fs.zip(
+        items.map((e) => e.path),
+        path,
+        name,
+        onProgress,
+      ),
+    );
+    // No focus back to the list here: the name editor that opens next takes it.
+    recordUndo({ kind: 'copy', created: [made] });
+    pending.current = { paths: [made], rename: true };
+  }
+
+  async function unzipItem(entry: FsEntry, intoFolder: boolean) {
+    const made = await runTransfer(`'${entry.name}' 압축을 푸는 중`, (onProgress) =>
+      fs.unzip(entry.path, intoFolder, onProgress),
+    ).finally(() => setTimeout(() => focusList(side)));
+    recordUndo({ kind: 'copy', created: made });
+    pending.current = { paths: made, rename: false };
+  }
+
   /** Copies or moves with the progress window; moved folders keep their tabs (PRD F-19, T-4). */
   async function transfer(mode: 'copy' | 'move', paths: string[], dest: string) {
     const what = paths.length === 1 ? `'${baseName(paths[0])}'` : `${paths.length}개 항목`;
@@ -449,6 +516,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
       else if (command === 'selectAll') setSelected(new Set(view.map((e) => e.path)));
       else if (command === 'foldAll') foldAll();
       else if (command === 'unfoldAll') void unfoldAll();
+      else if (command === 'sizeAll') void sizeFolders(view.filter((e) => e.isDir).map((e) => e.path));
     }),
   );
 
@@ -567,8 +635,20 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
               { label: '하위 새 폴더 만들기', onClick: () => newFolder(one.path) },
               { label: '동일 폴더 만들기', onClick: () => sameFolder(one) },
               { label: '폴더 비우기', onClick: () => void emptyFolder(one) },
+              { label: '폴더 크기 계산', onClick: () => void sizeFolders([one.path]) },
               favoriteItem(one.path, '즐겨찾기에 추가'),
             ] as MenuItem[])
+          : []),
+        'separator',
+        { label: 'ZIP으로 압축', onClick: () => void attempt(() => zipItems(items)) },
+        ...(one && !one.isDir && /\.zip$/i.test(one.name)
+          ? [
+              { label: '여기에 압축 풀기', onClick: () => void attempt(() => unzipItem(one, false)) },
+              {
+                label: `'${one.name.replace(/\.zip$/i, '')}' 폴더에 압축 풀기`,
+                onClick: () => void attempt(() => unzipItem(one, true)),
+              },
+            ]
           : []),
         'separator',
         { label: '전체 경로 복사', shortcut: 'Ctrl+Shift+C', onClick: () => copyPaths(items) },
@@ -594,6 +674,10 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         { label: '새로 고침', shortcut: 'F5', onClick: refresh },
         { label: '이 폴더 경로 복사', shortcut: 'Ctrl+Shift+C', onClick: () => copyText(path) },
         favoriteItem(path, '이 폴더를 즐겨찾기에 추가'),
+        {
+          label: '폴더 크기 모두 계산',
+          onClick: () => void sizeFolders(view.filter((e) => e.isDir).map((e) => e.path)),
+        },
         { label: 'Windows 탐색기에서 열기', onClick: () => void attempt(() => fs.open(path)) },
       ],
     });
@@ -646,7 +730,11 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     [clipboard],
   );
   const chosen = selection();
-  const chosenBytes = chosen.reduce((sum, e) => sum + e.size, 0);
+  const folderBytes = (e: FsEntry) => {
+    const s = sizes.get(key(e.path));
+    return s && s !== 'busy' ? s.bytes : 0;
+  };
+  const chosenBytes = chosen.reduce((sum, e) => sum + (e.isDir ? folderBytes(e) : e.size), 0);
   const loading = !samePath(listing.path, path);
 
   return (
@@ -752,6 +840,13 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
                         <span className="file-name">{entry.name}</span>
                       )}
                     </span>
+                  ) : col === 'size' && entry.isDir ? (
+                    <span key={col} className="col-size">
+                      <FolderSizeCell
+                        size={sizes.get(key(entry.path))}
+                        onCount={() => void sizeFolders([entry.path])}
+                      />
+                    </span>
                   ) : col === 'memo' ? (
                     <span
                       key={col}
@@ -787,6 +882,14 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         {listing.entries ? `항목 ${top.length}개` : loading ? '읽는 중…' : ''}
         {notice && samePath(notice.path, path) && ` · ${notice.text}`}
         {chosen.length > 0 && ` · ${chosen.length}개 선택${chosenBytes ? ` (${formatBytes(chosenBytes)})` : ''}`}
+        {sizing && (
+          <>
+            {` · 폴더 크기 계산 중 ${sizing.done}/${sizing.total} `}
+            <button className="status-stop" aria-label="폴더 크기 계산 중지" title="중지" onClick={stopSizes}>
+              ■
+            </button>
+          </>
+        )}
       </div>
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
     </div>
@@ -851,5 +954,29 @@ function MemoInput({ value, onDone }: { value: string; onDone: (text: string | n
       }}
       onBlur={(e) => finish(e.currentTarget.value, false)}
     />
+  );
+}
+
+/** A folder's size cell: a button until it is added up, then the total (PRD F-12). */
+function FolderSizeCell({ size, onCount }: { size: FolderSize | 'busy' | undefined; onCount: () => void }) {
+  if (size === 'busy') return <span className="size-busy">계산 중…</span>;
+  if (size) {
+    const note = `파일 ${size.files.toLocaleString()}개, 폴더 ${(size.folders - 1).toLocaleString()}개${size.errors ? `, 읽지 못한 항목 ${size.errors}개` : ''}`;
+    return <span title={note}>{formatBytes(size.bytes)}</span>;
+  }
+  return (
+    <button
+      className="size-count"
+      title="폴더 크기 계산"
+      aria-label="폴더 크기 계산"
+      onMouseDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onCount();
+      }}
+    >
+      계산
+    </button>
   );
 }

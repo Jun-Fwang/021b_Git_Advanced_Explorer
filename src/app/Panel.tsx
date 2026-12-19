@@ -81,6 +81,13 @@ export function Panel({ side }: { side: Side }) {
         >
           ⊞
         </button>
+        <button
+          title="폴더 크기 모두 계산"
+          aria-label="폴더 크기 모두 계산"
+          onClick={() => sendListCommand(side, 'sizeAll')}
+        >
+          ∑
+        </button>
         {side === 0 && (
           <button
             title={workspace.rightShown ? '오른쪽 패널 숨기기 (Ctrl+D)' : '오른쪽 패널 표시 (Ctrl+D)'}

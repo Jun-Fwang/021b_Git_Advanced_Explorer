@@ -26,6 +26,16 @@ export interface TransferProgress {
   current: string;
 }
 
+/** What a folder holds (PRD F-12). */
+export interface FolderSize {
+  bytes: number;
+  files: number;
+  /** Folders inside, the folder itself included. */
+  folders: number;
+  /** Items that could not be read. */
+  errors: number;
+}
+
 /** Error message of a copy or move the user cancelled: not shown as an error. */
 export const CANCELLED = '취소했습니다.';
 
@@ -50,6 +60,13 @@ export interface FileSystem {
   move(sources: string[], dest: string, onProgress?: (p: TransferProgress) => void): Promise<string[]>;
   /** Stops the running copy or move; it then fails with `CANCELLED`. */
   cancelTransfer(): Promise<void>;
+  /** Packs `sources` into `dir\name.zip` (" (2)" when taken) and returns its path (PRD F-11). Cancel: `cancelTransfer`. */
+  zip(sources: string[], dir: string, name: string, onProgress?: (p: TransferProgress) => void): Promise<string>;
+  /** Unpacks next to the archive, or into a new folder named after it; returns what was made at the top. */
+  unzip(path: string, intoFolder: boolean, onProgress?: (p: TransferProgress) => void): Promise<string[]>;
+  /** Adds up a folder (PRD F-12); `cancelSizes` stops it with `CANCELLED`. */
+  folderSize(path: string): Promise<FolderSize>;
+  cancelSizes(): Promise<void>;
   /** Sends to the recycle bin. */
   trash(paths: string[]): Promise<void>;
   /** Opens a file with its default program. */
