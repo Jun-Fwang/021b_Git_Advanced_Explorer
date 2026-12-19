@@ -447,8 +447,14 @@ test('favorites: add from the folder menu, open, reorder, follow a rename, remov
   await expect(favs).toHaveText([/프로젝트/, /백업/]);
   await page.reload();
   await expect(favs).toHaveText([/프로젝트/, /백업/]);
-  // Drag 백업 above 프로젝트.
-  await dragWithMouse(page, favs.nth(1), favs.nth(0));
+  // Drag 백업 onto the upper part of 프로젝트: it goes above it.
+  const a = (await favs.nth(1).boundingBox())!;
+  const b = (await favs.nth(0).boundingBox())!;
+  await page.mouse.move(a.x + 30, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 30, a.y + a.height / 2 - 6, { steps: 3 });
+  await page.mouse.move(b.x + 30, b.y + 3, { steps: 8 });
+  await page.mouse.up();
   await expect(favs).toHaveText([/백업/, /프로젝트/]);
   // A click opens it in the focused panel.
   await list(page, 0).focus();
