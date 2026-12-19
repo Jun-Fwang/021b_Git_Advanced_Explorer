@@ -119,16 +119,23 @@ export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
   );
   return (
     <nav className="sidebar" aria-label="빠른 이동">
-      <h2>빠른 이동</h2>
-      <ul>{QUICK.map((q) => item(q.label, q.sub ? joinPath(home, q.sub) : home, q.sub ? '📁' : '🏠'))}</ul>
-      <h2>즐겨찾기</h2>
-      {favorites.length ? (
-        <ul aria-label="즐겨찾기">{favorites.map((f, i) => item(baseName(f), f, '⭐', i))}</ul>
-      ) : (
-        <p className="side-hint">폴더를 오른쪽 클릭해 즐겨찾기에 추가하세요.</p>
-      )}
-      <h2>드라이브</h2>
-      <ul>{drives.map((d) => item(`${d.label} (${baseName(d.path)})`, d.path, DRIVE_ICON[d.kind]))}</ul>
+      {/* Each section is a titled box, as in 021's left panel. */}
+      <h2>📌 빠른 이동</h2>
+      <div className="side-section">
+        <ul>{QUICK.map((q) => item(q.label, q.sub ? joinPath(home, q.sub) : home, q.sub ? '📁' : '🏠'))}</ul>
+      </div>
+      <h2>⭐ 즐겨찾기</h2>
+      <div className="side-section">
+        {favorites.length ? (
+          <ul aria-label="즐겨찾기">{favorites.map((f, i) => item(baseName(f), f, '⭐', i))}</ul>
+        ) : (
+          <p className="side-hint">폴더를 오른쪽 클릭해 즐겨찾기에 추가하세요.</p>
+        )}
+      </div>
+      <h2>💾 드라이브</h2>
+      <div className="side-section">
+        <ul>{drives.map((d) => item(`${d.label} (${baseName(d.path)})`, d.path, DRIVE_ICON[d.kind]))}</ul>
+      </div>
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
     </nav>
   );

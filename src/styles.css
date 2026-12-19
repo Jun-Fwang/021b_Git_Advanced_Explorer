@@ -1,13 +1,19 @@
+/* Colors follow 021's two themes: sky blue on white (light) and navy (dark). */
 :root {
   --bg: #ffffff;
-  --bg-soft: #f6f7f9;
-  --fg: #1f2328;
-  --fg-muted: #656d76;
-  --border: #d8dee4;
-  --accent: #2f6feb;
-  --select: color-mix(in srgb, var(--accent) 16%, transparent);
-  --select-dim: color-mix(in srgb, var(--fg) 9%, transparent);
-  --hover: color-mix(in srgb, var(--fg) 5%, transparent);
+  --bg-soft: #f0f4f8;
+  --fg: #1a365d;
+  --fg-muted: #5a7290;
+  --border: #b8cfe0;
+  --accent: #4a90e2;
+  --select: #d6e9f7;
+  --select-dim: #e8eef4;
+  --hover: #e6f0f7;
+  --header-bg: #e8f0f7;
+  --header-fg: #2c5282;
+  --tab-bg: #dce8f0;
+  --tab-fg: #2c5282;
+  --tab-dim-fg: #7a90a8;
   --folder: #e0a526;
   --font-ui: 'Segoe UI', 'Malgun Gothic', system-ui, sans-serif;
   color-scheme: light;
@@ -16,24 +22,40 @@
 /* Dark palette: follows the OS unless the user picked a theme (data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #1e1f22;
-    --bg-soft: #26282c;
-    --fg: #e6e6e6;
-    --fg-muted: #9aa0a6;
-    --border: #3a3d42;
-    --accent: #6ea8ff;
+    --bg: #14161e;
+    --bg-soft: #1e2028;
+    --fg: #d4e0f0;
+    --fg-muted: #7a90a8;
+    --border: #2e3340;
+    --accent: #4a90e2;
+    --select: #2a5090;
+    --select-dim: #262c3c;
+    --hover: #22273a;
+    --header-bg: #1e2230;
+    --header-fg: #c0d4e8;
+    --tab-bg: #252830;
+    --tab-fg: #b0c4d8;
+    --tab-dim-fg: #6a7e96;
     --folder: #e8b84a;
     color-scheme: dark;
   }
 }
 
 :root[data-theme='dark'] {
-  --bg: #1e1f22;
-  --bg-soft: #26282c;
-  --fg: #e6e6e6;
-  --fg-muted: #9aa0a6;
-  --border: #3a3d42;
-  --accent: #6ea8ff;
+  --bg: #14161e;
+  --bg-soft: #1e2028;
+  --fg: #d4e0f0;
+  --fg-muted: #7a90a8;
+  --border: #2e3340;
+  --accent: #4a90e2;
+  --select: #2a5090;
+  --select-dim: #262c3c;
+  --hover: #22273a;
+  --header-bg: #1e2230;
+  --header-fg: #c0d4e8;
+  --tab-bg: #252830;
+  --tab-fg: #b0c4d8;
+  --tab-dim-fg: #6a7e96;
   --folder: #e8b84a;
   color-scheme: dark;
 }
@@ -171,16 +193,33 @@ button {
 /* ---------- sidebar ---------- */
 .sidebar {
   overflow: auto;
-  padding: 6px 4px;
+  padding: 5px;
   border-right: 1px solid var(--border);
   background: var(--bg-soft);
 }
 
+/* Section titles as boxes and each list in its own bordered box, as in 021's left panel. */
 .sidebar h2 {
-  margin: 8px 8px 4px;
-  color: var(--fg-muted);
-  font-size: 11px;
-  font-weight: 600;
+  margin: 6px 2px 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--header-bg);
+  color: var(--header-fg);
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.sidebar h2:first-child {
+  margin-top: 0;
+}
+
+.side-section {
+  margin: 0 2px 6px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
 }
 
 .sidebar ul {
@@ -212,7 +251,7 @@ button {
 }
 
 .side-hint {
-  margin: 2px 8px 4px;
+  margin: 4px 6px;
   color: var(--fg-muted);
   font-size: 11px;
 }
@@ -229,14 +268,21 @@ button {
 .panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: auto auto auto 1fr;
   min-width: 0;
   min-height: 0;
-  border-right: 1px solid var(--border);
+  margin: 3px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
 }
 
-.panel:last-child {
-  border-right: none;
+/* The panel being worked in gets 021's blue frame (2px, 3px on top). */
+.panel.focused {
+  border-color: var(--accent);
+  /* Drawn as shadows so the frame does not change the panel's size. */
+  box-shadow:
+    0 0 0 1px var(--accent),
+    inset 0 2px 0 var(--accent);
 }
 
 .tab-bar {
@@ -259,8 +305,14 @@ button {
   padding: 0 4px 0 10px;
   border: 1px solid transparent;
   border-bottom: none;
-  border-radius: 6px 6px 0 0;
-  color: var(--fg-muted);
+  border-color: var(--border);
+  border-radius: 4px 4px 0 0;
+  background: var(--tab-bg);
+  color: var(--tab-dim-fg);
+}
+
+.panel.focused .tab {
+  color: var(--tab-fg);
 }
 
 .tab:hover {
@@ -268,13 +320,14 @@ button {
 }
 
 .tab.active {
-  border-color: var(--border);
   background: var(--bg);
-  color: var(--fg);
+  color: var(--fg-muted);
 }
 
 .panel.focused .tab.active {
-  box-shadow: inset 0 2px 0 var(--accent);
+  border-color: var(--accent);
+  color: var(--fg);
+  font-weight: bold;
 }
 
 .tab.drop-before {
@@ -311,60 +364,142 @@ button {
   font-size: 16px;
 }
 
+/* Navigation and tool rows, styled after 021: boxed 32px buttons in its blue (light) and navy (dark) colors. */
 .nav-bar {
+  --nb-bg: #e8f0f7;
+  --nb-fg: #2c5282;
+  --nb-border: #b8cfe0;
+  --nb-hover-bg: #d6e9f7;
+  --nb-hover-border: #4a90e2;
+  --nb-press-bg: #c1daf2;
+  --nb-off-bg: #e2e8f0;
+  --nb-off-fg: #a0aec0;
+  --nb-off-border: #cbd5e0;
+  --nb-input-bg: #ffffff;
+  --nb-input-fg: #1a365d;
+  --nb-input-border: #9abcd4;
+  --nb-focus: #4a90e2;
+  --nb-sep: #506070;
   display: flex;
-  gap: 4px;
-  padding: 5px 6px;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 5px 0;
   border-top: 1px solid var(--border);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .nav-bar {
+    --nb-bg: #252830;
+    --nb-fg: #c8d8ea;
+    --nb-border: #3a4050;
+    --nb-hover-bg: #2e3448;
+    --nb-hover-border: #5a90c8;
+    --nb-press-bg: #1a1e2a;
+    --nb-off-bg: #1c1e25;
+    --nb-off-fg: #50607a;
+    --nb-off-border: #2a2f3a;
+    --nb-input-bg: #1a1d28;
+    --nb-input-fg: #d4e0f0;
+    --nb-input-border: #3a5070;
+  }
+}
+
+:root[data-theme='dark'] .nav-bar {
+  --nb-bg: #252830;
+  --nb-fg: #c8d8ea;
+  --nb-border: #3a4050;
+  --nb-hover-bg: #2e3448;
+  --nb-hover-border: #5a90c8;
+  --nb-press-bg: #1a1e2a;
+  --nb-off-bg: #1c1e25;
+  --nb-off-fg: #50607a;
+  --nb-off-border: #2a2f3a;
+  --nb-input-bg: #1a1d28;
+  --nb-input-fg: #d4e0f0;
+  --nb-input-border: #3a5070;
+}
+
+.nav-bar.tool-bar {
+  gap: 4px;
+  padding: 5px;
+  border-top: none;
   border-bottom: 1px solid var(--border);
 }
 
 .nav-bar button {
-  width: 28px;
-  height: 26px;
-  border: none;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--nb-border);
   border-radius: 4px;
-  background: transparent;
+  background: var(--nb-bg);
+  color: var(--nb-fg);
+  font-size: 14px;
+  line-height: 1;
 }
 
 .nav-bar button:hover:not(:disabled) {
-  background: var(--hover);
+  border-color: var(--nb-hover-border);
+  background: var(--nb-hover-bg);
 }
 
-.nav-bar button {
-  flex: none;
+.nav-bar button:active:not(:disabled) {
+  background: var(--nb-press-bg);
 }
 
 .nav-bar button.on {
-  color: var(--accent);
+  border-color: var(--nb-focus);
+  background: var(--nb-hover-bg);
 }
 
 .nav-bar button:disabled {
-  color: var(--fg-muted);
-  opacity: 0.45;
+  border-color: var(--nb-off-border);
+  background: var(--nb-off-bg);
+  color: var(--nb-off-fg);
 }
 
 .nav-bar input {
-  height: 26px;
+  height: 32px;
   min-width: 0;
-  padding: 0 8px;
-  border: 1px solid var(--border);
+  padding: 0 10px;
+  border: 1px solid var(--nb-input-border);
   border-radius: 4px;
-  background: var(--bg);
+  background: var(--nb-input-bg);
+  color: var(--nb-input-fg);
   outline: none;
   user-select: text;
 }
 
-.nav-bar input:focus {
-  border-color: var(--accent);
+.nav-bar input::selection {
+  background: #2a5090;
+  color: #ffffff;
 }
 
-.address-input {
+.nav-bar input:hover {
+  border-color: var(--nb-focus);
+}
+
+.nav-bar input:focus {
+  border: 2px solid var(--nb-focus);
+  padding: 0 9px;
+}
+
+.address-input,
+.filter-input {
   flex: 1;
 }
 
-.filter-input {
-  width: 150px;
+.tool-sep {
+  width: 10px;
+  text-align: center;
+  color: var(--nb-sep);
+  font-weight: bold;
+}
+
+.search-icon {
+  padding: 0 2px;
+  font-size: 14px;
 }
 
 /* ---------- file list ---------- */
@@ -385,6 +520,7 @@ button {
 /* Scrolled sideways together with the list (PRD F-13). */
 .file-header {
   overflow: hidden;
+  background: var(--header-bg);
   border-bottom: 1px solid var(--border);
 }
 
@@ -401,8 +537,9 @@ button {
   overflow: hidden;
   border: none;
   border-right: 1px solid var(--border);
-  background: transparent;
-  color: var(--fg-muted);
+  background: var(--header-bg);
+  color: var(--header-fg);
+  font-weight: bold;
   text-align: left;
   white-space: nowrap;
 }

@@ -28,6 +28,7 @@ export function Panel({ side }: { side: Side }) {
       onMouseDown={() => !focused && dispatch({ type: 'focus', side })}
     >
       <TabBar side={side} panel={panel} />
+      {/* Two rows laid out as in 021: navigation + address + tools, then fold buttons + name filter. */}
       <div className="nav-bar">
         <button
           title={tab.index > 0 ? `뒤로: ${tab.history[tab.index - 1]} (Alt+←)` : '뒤로 (Alt+←)'}
@@ -35,7 +36,7 @@ export function Panel({ side }: { side: Side }) {
           disabled={tab.index === 0}
           onClick={() => dispatch({ type: 'back', side })}
         >
-          ←
+          ◀
         </button>
         <button
           title={
@@ -45,7 +46,7 @@ export function Panel({ side }: { side: Side }) {
           disabled={tab.index >= tab.history.length - 1}
           onClick={() => dispatch({ type: 'forward', side })}
         >
-          →
+          ▶
         </button>
         <button
           title={up ? `상위 폴더: ${up} (Alt+↑)` : '상위 폴더 (Alt+↑)'}
@@ -53,20 +54,45 @@ export function Panel({ side }: { side: Side }) {
           disabled={!up}
           onClick={() => up && go(up)}
         >
-          ↑
+          ⬆
         </button>
-        <button title="새로 고침 (F5)" aria-label="새로 고침" onClick={refresh}>
-          ⟳
-        </button>
-        {/* The tool buttons 021 had next to refresh (user's choice): undo, fold / unfold all, right panel. */}
+        <AddressBar
+          key={`${tab.id}:${path}`}
+          path={path}
+          onSubmit={async (to) => {
+            // A typed folder that is not there stays an error, as in Windows Explorer (no quiet fallback).
+            if (!(await fs.isDir(to).catch(() => false))) {
+              await showError(`'${to}' 폴더를 찾을 수 없습니다. 주소를 확인해 주세요.`);
+              return;
+            }
+            go(to);
+            focusList(side);
+          }}
+        />
+        {side === 0 && (
+          <button
+            title={workspace.rightShown ? '오른쪽 패널 숨기기 (Ctrl+D)' : '오른쪽 패널 표시 (Ctrl+D)'}
+            aria-label="오른쪽 패널 표시"
+            aria-pressed={workspace.rightShown}
+            className={workspace.rightShown ? 'on' : ''}
+            onClick={() => dispatch({ type: 'toggleRight' })}
+          >
+            ⚡
+          </button>
+        )}
         <button
           title={nextUndo ? `실행 취소: ${describeStep(nextUndo)} (Ctrl+Z)` : '실행 취소 (Ctrl+Z)'}
           aria-label="실행 취소"
           disabled={!nextUndo}
           onClick={undo}
         >
-          ↶
+          ↩️
         </button>
+        <button title="새로 고침 (F5)" aria-label="새로 고침" onClick={refresh}>
+          🔄
+        </button>
+      </div>
+      <div className="nav-bar tool-bar">
         <button
           title="폴더 모두 접기 (Ctrl+[)"
           aria-label="폴더 모두 접기"
@@ -88,35 +114,18 @@ export function Panel({ side }: { side: Side }) {
         >
           ∑
         </button>
-        {side === 0 && (
-          <button
-            title={workspace.rightShown ? '오른쪽 패널 숨기기 (Ctrl+D)' : '오른쪽 패널 표시 (Ctrl+D)'}
-            aria-label="오른쪽 패널 표시"
-            aria-pressed={workspace.rightShown}
-            className={workspace.rightShown ? 'on' : ''}
-            onClick={() => dispatch({ type: 'toggleRight' })}
-          >
-            ◫
-          </button>
-        )}
-        <AddressBar
-          key={`${tab.id}:${path}`}
-          path={path}
-          onSubmit={async (to) => {
-            // A typed folder that is not there stays an error, as in Windows Explorer (no quiet fallback).
-            if (!(await fs.isDir(to).catch(() => false))) {
-              await showError(`'${to}' 폴더를 찾을 수 없습니다. 주소를 확인해 주세요.`);
-              return;
-            }
-            go(to);
-            focusList(side);
-          }}
-        />
+        <span className="tool-sep" aria-hidden="true">
+          |
+        </span>
+        <span className="search-icon" aria-hidden="true">
+          🔍
+        </span>
         <input
           className="filter-input"
           type="search"
-          placeholder="이름 필터"
+          placeholder="파일/폴더 이름으로 검색... (ESC: 초기화)"
           aria-label="이름 필터"
+          title="현재 열린 폴더 안의 파일·폴더 이름으로 검색 (ESC로 초기화)"
           value={filterText}
           onChange={(e) => setFilter({ tabId: tab.id, path, text: e.target.value })}
           onKeyDown={(e) => {
