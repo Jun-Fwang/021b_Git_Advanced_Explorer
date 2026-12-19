@@ -1,6 +1,15 @@
 import { useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { clampWidth, COLUMN_LABELS, gridColumns, moveColumn, totalWidth, type ColumnLayout } from '../core/columns';
-import type { SortKey, SortOrder } from '../core/entries';
+import {
+  clampWidth,
+  COLUMN_LABELS,
+  isSortKey,
+  type ColumnKey,
+  gridColumns,
+  moveColumn,
+  totalWidth,
+  type ColumnLayout,
+} from '../core/columns';
+import type { SortOrder } from '../core/entries';
 
 interface Props {
   layout: ColumnLayout;
@@ -8,7 +17,7 @@ interface Props {
   onSort: (sort: SortOrder) => void;
   onLayout: (layout: ColumnLayout) => void;
   /** Width that fits the column's widest value in the folder (header double-click). */
-  fitWidth: (key: SortKey) => number;
+  fitWidth: (key: ColumnKey) => number;
   headerRef: React.Ref<HTMLDivElement>;
 }
 
@@ -23,15 +32,15 @@ const cssZoom = () => parseFloat(document.documentElement.style.zoom) || 1;
  * double-click (title or edge) fits the width to the contents, dragging a title moves the column.
  */
 export function ColumnHeader({ layout, sort, onSort, onLayout, fitWidth, headerRef }: Props) {
-  const [moving, setMoving] = useState<{ key: SortKey; to: number } | null>(null);
+  const [moving, setMoving] = useState<{ key: ColumnKey; to: number } | null>(null);
   const sortBeforeClick = useRef<SortOrder | null>(null);
   const swallowClick = useRef(false);
 
-  function fit(key: SortKey) {
+  function fit(key: ColumnKey) {
     onLayout({ ...layout, widths: { ...layout.widths, [key]: clampWidth(key, fitWidth(key)) } });
   }
 
-  function startResize(e: ReactMouseEvent, key: SortKey) {
+  function startResize(e: ReactMouseEvent, key: ColumnKey) {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -77,7 +86,7 @@ export function ColumnHeader({ layout, sort, onSort, onLayout, fitWidth, headerR
     return to;
   }
 
-  function startMove(e: ReactMouseEvent<HTMLButtonElement>, key: SortKey) {
+  function startMove(e: ReactMouseEvent<HTMLButtonElement>, key: ColumnKey) {
     if (e.button !== 0) return;
     const row = e.currentTarget.parentElement!;
     const startX = e.clientX;
@@ -103,7 +112,7 @@ export function ColumnHeader({ layout, sort, onSort, onLayout, fitWidth, headerR
     window.addEventListener('mouseup', up);
   }
 
-  function onClick(e: ReactMouseEvent, key: SortKey) {
+  function onClick(e: ReactMouseEvent, key: ColumnKey) {
     if (swallowClick.current) {
       swallowClick.current = false;
       return;
@@ -115,6 +124,8 @@ export function ColumnHeader({ layout, sort, onSort, onLayout, fitWidth, headerR
       fit(key);
       return;
     }
+    // The memo column does not sort.
+    if (!isSortKey(key)) return;
     sortBeforeClick.current = sort;
     onSort({ key, desc: sort.key === key ? !sort.desc : false });
   }

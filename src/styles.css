@@ -211,6 +211,20 @@ button {
   background: var(--select);
 }
 
+.side-hint {
+  margin: 2px 8px 4px;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.sidebar li.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.sidebar li.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 /* ---------- panel ---------- */
 .panel {
   display: grid;
@@ -757,4 +771,8 @@ body.dragging * {
   border-radius: 3px;
   background: var(--bg);
   color: var(--fg);
+}
+
+.memo-input {
+  width: 100%;
 }

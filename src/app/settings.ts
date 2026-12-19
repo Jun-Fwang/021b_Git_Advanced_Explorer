@@ -29,7 +29,12 @@ export const DEFAULT_SETTINGS: Settings = {
   split: SPLIT.default,
 };
 
-export const STORAGE = { settings: 'advexp.settings', workspace: 'advexp.workspace' } as const;
+export const STORAGE = {
+  settings: 'advexp.settings',
+  workspace: 'advexp.workspace',
+  favorites: 'advexp.favorites',
+  memos: 'advexp.memos',
+} as const;
 
 export function loadJson(key: string): unknown {
   try {
@@ -71,4 +76,11 @@ export function useSettings() {
   useEffect(() => saveJson(STORAGE.settings, settings), [settings]);
   const update = useCallback((change: Partial<Settings>) => setSettings((s) => ({ ...s, ...change })), []);
   return [settings, update] as const;
+}
+
+/** State kept in localStorage under `key`, read through `parse` (which drops anything malformed). */
+export function useStored<T>(key: string, parse: (value: unknown) => T) {
+  const [value, setValue] = useState(() => parse(loadJson(key)));
+  useEffect(() => saveJson(key, value), [key, value]);
+  return [value, setValue] as const;
 }

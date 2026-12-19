@@ -9,9 +9,10 @@ import {
   freeName,
   sortEntries,
   typeLabel,
-  type SortKey,
 } from '../core/entries';
-import { COLUMN_LABELS, gridColumns, totalWidth } from '../core/columns';
+import { COLUMN_LABELS, gridColumns, totalWidth, type ColumnKey } from '../core/columns';
+import { addFavorite, removeFavorite } from '../core/favorites';
+import { getMemo } from '../core/memos';
 import { baseName, CANCELLED, isWithin, parentPath, samePath, type FsEntry } from '../core/fs';
 import type { Side } from '../core/workspace';
 import { ColumnHeader } from './ColumnHeader';
@@ -101,6 +102,11 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     busy,
     runTransfer,
     recordUndo,
+    memos,
+    setMemo,
+    favorites,
+    setFavorites,
+    pathMoved,
   } = useExplorer();
   const [listing, setListing] = useState<Listing>({ path: '', entries: null, error: null, open: new Map() });
   /** The unfolded folders, read again when the folder is refreshed. */
@@ -111,6 +117,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
   const [cursorPath, setCursorPath] = useState<string | null>(null);
   const [anchorPath, setAnchorPath] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  /** The item whose memo is being edited (PRD F-10). */
+  const [memoEditing, setMemoEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const drag = useDragState();
   /** The folder a drag is over in this list, if any. */
@@ -344,6 +352,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     const done = await runTransfer(label, (onProgress) =>
       mode === 'copy' ? fs.copy(paths, dest, onProgress) : fs.move(paths, dest, onProgress),
     ).finally(() => setTimeout(() => focusList(side)));
+    paths.forEach((from, i) => done[i] && pathMoved(from, done[i], mode === 'copy'));
     recordUndo(
       mode === 'move'
         ? { kind: 'move', moves: paths.map((from, i) => ({ from, to: done[i] ?? from })) }
@@ -373,6 +382,24 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     await attempt(() => fs.trash(items.map((e) => e.path)));
   }
 
+  /** F3: edits the memo of the item at the cursor. */
+  function startMemo() {
+    const entry = view[cursor];
+    if (entry && selected.has(entry.path)) setMemoEditing(entry.path);
+  }
+
+  function commitMemo(entry: FsEntry, text: string | null, byKey: boolean) {
+    if (byKey) focusList(side);
+    setMemoEditing(null);
+    if (text !== null) setMemo(entry.path, text);
+  }
+
+  const isFavorite = (p: string) => favorites.some((f) => samePath(f, p));
+  const favoriteItem = (p: string, label: string): MenuItem =>
+    isFavorite(p)
+      ? { label: '즐겨찾기에서 빼기', onClick: () => setFavorites((f) => removeFavorite(f, p)) }
+      : { label, onClick: () => setFavorites((f) => addFavorite(f, p)) };
+
   function startRename() {
     const entry = view[cursor];
     if (entry && selected.has(entry.path)) setRenaming(entry.path);
@@ -387,6 +414,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     void attempt(async () => {
       const renamed = await fs.rename(entry.path, name);
       recordUndo({ kind: 'rename', path: renamed, oldName: entry.name, isDir: entry.isDir });
+      pathMoved(entry.path, renamed);
       pending.current = { paths: [renamed], rename: false };
       // Tabs that show the folder, or a folder inside it, follow the new name; so does an unfolded one.
       if (entry.isDir) {
@@ -425,7 +453,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
   );
 
   function onKeyDown(e: KeyboardEvent) {
-    if (renaming || busy) return;
+    if (renaming || memoEditing || busy) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key;
     const page = Math.max(1, Math.floor((scrollRef.current?.clientHeight ?? 240) / ROW_HEIGHT) - 1);
@@ -454,6 +482,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     } else if (ctrl && (e.code === 'BracketLeft' || key === '[')) foldAll();
     else if (ctrl && (e.code === 'BracketRight' || key === ']')) void unfoldAll();
     else if (key === 'F2') startRename();
+    else if (key === 'F3') startMemo();
     else if (key === 'Delete') void trash(selection());
     else if (ctrl && e.shiftKey && key.toLowerCase() === 'n') newFolder();
     else if (ctrl && e.shiftKey && key.toLowerCase() === 'c') copyPaths(selection());
@@ -530,6 +559,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         },
         'separator',
         { label: '이름 바꾸기', shortcut: 'F2', disabled: !one, onClick: () => one && setRenaming(one.path) },
+        { label: '메모 편집', shortcut: 'F3', disabled: !one, onClick: () => one && setMemoEditing(one.path) },
         { label: '휴지통으로 삭제', shortcut: 'Delete', onClick: () => void trash(items) },
         ...(one?.isDir
           ? ([
@@ -537,6 +567,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
               { label: '하위 새 폴더 만들기', onClick: () => newFolder(one.path) },
               { label: '동일 폴더 만들기', onClick: () => sameFolder(one) },
               { label: '폴더 비우기', onClick: () => void emptyFolder(one) },
+              favoriteItem(one.path, '즐겨찾기에 추가'),
             ] as MenuItem[])
           : []),
         'separator',
@@ -562,6 +593,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         'separator',
         { label: '새로 고침', shortcut: 'F5', onClick: refresh },
         { label: '이 폴더 경로 복사', shortcut: 'Ctrl+Shift+C', onClick: () => copyText(path) },
+        favoriteItem(path, '이 폴더를 즐겨찾기에 추가'),
         { label: 'Windows 탐색기에서 열기', onClick: () => void attempt(() => fs.open(path)) },
       ],
     });
@@ -584,15 +616,16 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
   useEffect(() => onFilesDropped(side, dropFiles));
 
   const headerRef = useRef<HTMLDivElement>(null);
-  const cellText: Record<SortKey, (e: FsEntry) => string> = {
+  const cellText: Record<ColumnKey, (e: FsEntry) => string> = {
     name: (e) => e.name,
     size: formatSize,
     type: typeLabel,
     modified: (e) => formatDate(e.modified),
+    memo: (e) => getMemo(memos, e.path),
   };
 
   /** Width that shows the column's widest value among all rows of the list (PRD F-13). */
-  function fitWidth(col: SortKey) {
+  function fitWidth(col: ColumnKey) {
     const el = scrollRef.current;
     const font = el ? getComputedStyle(el).font : '13px sans-serif';
     let width = textWidth([COLUMN_LABELS[col]], font) + CELL_CHROME + SORT_MARK;
@@ -719,6 +752,26 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
                         <span className="file-name">{entry.name}</span>
                       )}
                     </span>
+                  ) : col === 'memo' ? (
+                    <span
+                      key={col}
+                      className="col-memo"
+                      title={cellText.memo(entry) || undefined}
+                      // Double-click on the memo edits it instead of opening the item (as in 021).
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setMemoEditing(entry.path);
+                      }}
+                    >
+                      {memoEditing === entry.path ? (
+                        <MemoInput
+                          value={cellText.memo(entry)}
+                          onDone={(text, byKey) => commitMemo(entry, text, byKey)}
+                        />
+                      ) : (
+                        cellText.memo(entry)
+                      )}
+                    </span>
                   ) : (
                     <span key={col} className={`col-${col}`}>
                       {cellText[col](entry)}
@@ -770,6 +823,33 @@ function RenameInput({ entry, onDone }: { entry: FsEntry; onDone: (name: string,
         if (e.key === 'Escape') finish(entry.name, true);
       }}
       onBlur={(e) => finish(e.currentTarget.value.trim(), false)}
+    />
+  );
+}
+
+/** Inline memo editor (F3): Enter keeps the text, Escape leaves the memo as it was. */
+function MemoInput({ value, onDone }: { value: string; onDone: (text: string | null, byKey: boolean) => void }) {
+  const done = useRef(false);
+  const finish = (text: string | null, byKey: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(text, byKey);
+  };
+  return (
+    <input
+      className="rename-input memo-input"
+      defaultValue={value}
+      aria-label="메모"
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') finish(e.currentTarget.value, true);
+        if (e.key === 'Escape') finish(null, true);
+      }}
+      onBlur={(e) => finish(e.currentTarget.value, false)}
     />
   );
 }

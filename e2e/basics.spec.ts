@@ -261,15 +261,15 @@ test('columns resize, fit on header double-click, move, and are kept (F-13)', as
   // Drag the 수정한 날짜 title before 이름.
   await dragWithMouse(page, header('수정한 날짜'), header('이름'));
   const order = () => panel(page, 0).getByRole('columnheader').allTextContents();
-  await expect.poll(order).toEqual(['수정한 날짜', '이름', '크기▲', '종류']);
+  await expect.poll(order).toEqual(['수정한 날짜', '이름', '크기▲', '종류', '메모']);
   await expect(header('크기')).toHaveAttribute('aria-sort', 'ascending');
   const cells = await row(page, 0, 'Users')
     .locator('> span')
     .evaluateAll((els) => els.map((e) => e.className));
-  expect(cells).toEqual(['col-modified', 'col-name', 'col-size', 'col-type']);
+  expect(cells).toEqual(['col-modified', 'col-name', 'col-size', 'col-type', 'col-memo']);
   // Kept after a restart.
   await page.reload();
-  await expect.poll(order).toEqual(['수정한 날짜', '이름', '크기▲', '종류']);
+  await expect.poll(order).toEqual(['수정한 날짜', '이름', '크기▲', '종류', '메모']);
   expect(await width('크기')).toBeCloseTo(before + 60, 0);
 });
 
@@ -403,4 +403,64 @@ test('toolbar buttons fold, unfold and hide the right panel (021 toolbar)', asyn
   await expect(panel(page, 1)).toHaveCount(0);
   await panel(page, 0).getByRole('button', { name: '오른쪽 패널 표시' }).click();
   await expect(panel(page, 1)).toBeVisible();
+});
+
+test('memos: F3 and double-click edit, they follow a rename and are kept (F-10)', async ({ page }) => {
+  const memo = (name: string) => row(page, 1, name).locator('.col-memo');
+  await row(page, 1, '백업').click();
+  await page.keyboard.press('F3');
+  await list(page, 1).getByLabel('메모').fill('지난달 백업');
+  await page.keyboard.press('Enter');
+  await expect(memo('백업')).toHaveText('지난달 백업');
+  // Rename: the memo follows.
+  await page.keyboard.press('F2');
+  await list(page, 1).getByLabel('새 이름').fill('보관');
+  await page.keyboard.press('Enter');
+  await expect(memo('보관')).toHaveText('지난달 백업');
+  // Double-click on the memo edits it and does not open the folder.
+  await memo('보관').dblclick();
+  await list(page, 1).getByLabel('메모').fill('고친 메모');
+  await page.keyboard.press('Enter');
+  await expect(panel(page, 1).getByLabel('주소')).toHaveValue('D:\\');
+  await expect(memo('보관')).toHaveText('고친 메모');
+  // Kept after a restart (the demo disk starts over, so on a folder that is there again).
+  await row(page, 1, '프로젝트').click();
+  await page.keyboard.press('F3');
+  await list(page, 1).getByLabel('메모').fill('계속 남는 메모');
+  await page.keyboard.press('Enter');
+  await page.reload();
+  await expect(memo('프로젝트')).toHaveText('계속 남는 메모');
+  // Escape leaves it as it was.
+  await row(page, 1, '프로젝트').click();
+  await page.keyboard.press('F3');
+  await list(page, 1).getByLabel('메모').fill('버릴 글');
+  await page.keyboard.press('Escape');
+  await expect(memo('프로젝트')).toHaveText('계속 남는 메모');
+});
+
+test('favorites: add from the folder menu, open, reorder, follow a rename, remove (S-2)', async ({ page }) => {
+  const favs = page.getByRole('list', { name: '즐겨찾기' }).getByRole('button');
+  for (const name of ['프로젝트', '백업']) {
+    await row(page, 1, name).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '즐겨찾기에 추가' }).click();
+  }
+  await expect(favs).toHaveText([/프로젝트/, /백업/]);
+  await page.reload();
+  await expect(favs).toHaveText([/프로젝트/, /백업/]);
+  // Drag 백업 above 프로젝트.
+  await dragWithMouse(page, favs.nth(1), favs.nth(0));
+  await expect(favs).toHaveText([/백업/, /프로젝트/]);
+  // A click opens it in the focused panel.
+  await list(page, 0).focus();
+  await favs.nth(1).click();
+  await expect(panel(page, 0).getByLabel('주소')).toHaveValue('D:\\프로젝트');
+  // Renaming the folder renames the favorite.
+  await row(page, 1, '프로젝트').click();
+  await page.keyboard.press('F2');
+  await list(page, 1).getByLabel('새 이름').fill('프로젝트2');
+  await page.keyboard.press('Enter');
+  await expect(favs).toHaveText([/백업/, /프로젝트2/]);
+  await favs.nth(0).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '즐겨찾기에서 제거' }).click();
+  await expect(favs).toHaveText([/프로젝트2/]);
 });

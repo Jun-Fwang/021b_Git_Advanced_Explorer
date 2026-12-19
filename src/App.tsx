@@ -18,7 +18,9 @@ import { ExplorerContext, focusList, type Clipboard, type Explorer } from './app
 import { MenuBar } from './app/MenuBar';
 import { ShortcutsDialog } from './app/ShortcutsDialog';
 import { Panel } from './app/Panel';
-import { loadJson, saveJson, STORAGE, useSettings } from './app/settings';
+import { loadJson, saveJson, STORAGE, useSettings, useStored } from './app/settings';
+import { parseFavorites, rebaseFavorites } from './core/favorites';
+import { parseMemos, remapMemos, setMemo as withMemo } from './core/memos';
 import { confirmAction, errorText, setWindowTitle, showError } from './app/platform';
 import { Sidebar } from './app/Sidebar';
 import { useTheme } from './app/theme';
@@ -159,6 +161,17 @@ function ExplorerApp({ start }: { start: Start }) {
     [],
   );
 
+  const [memos, setMemos] = useStored(STORAGE.memos, parseMemos);
+  const [favorites, setFavoritesState] = useStored(STORAGE.favorites, parseFavorites);
+  const setMemo = useCallback((path: string, text: string) => setMemos((m) => withMemo(m, path, text)), [setMemos]);
+  const pathMoved = useCallback(
+    (from: string, to: string, copy = false) => {
+      setMemos((m) => remapMemos(m, from, to, copy));
+      if (!copy) setFavoritesState((f) => rebaseFavorites(f, from, to));
+    },
+    [setMemos, setFavoritesState],
+  );
+
   const [undoStack, setUndoStack] = useState<UndoStep[]>([]);
   const recordUndo = useCallback((step: UndoStep) => setUndoStack((s) => pushStep(s, step)), []);
   const nextUndo = undoStack.at(-1) ?? null;
@@ -172,6 +185,7 @@ function ExplorerApp({ start }: { start: Start }) {
     try {
       if (step.kind === 'rename') {
         const back = await fs.rename(step.path, step.oldName);
+        pathMoved(step.path, back);
         if (step.isDir) dispatch({ type: 'renamePath', from: step.path, to: back });
       } else if (step.kind === 'move') {
         for (const group of moveBack(step.moves)) {
@@ -182,6 +196,7 @@ function ExplorerApp({ start }: { start: Start }) {
             // The name was taken where it went (" (2)"): give it its own name back.
             const original = baseName(group.from[i]);
             const final = baseName(now) === original ? now : await fs.rename(now, original).catch(() => now);
+            pathMoved(group.sources[i], final);
             dispatch({ type: 'renamePath', from: group.sources[i], to: final });
           }
         }
@@ -198,7 +213,7 @@ function ExplorerApp({ start }: { start: Start }) {
     } finally {
       refresh();
     }
-  }, [undoStack, runTransfer, refresh]);
+  }, [undoStack, runTransfer, refresh, pathMoved]);
 
   const cancelTransfer = () => {
     setTransfer((t) => t && { ...t, cancelling: true });
@@ -261,6 +276,11 @@ function ExplorerApp({ start }: { start: Start }) {
       recordUndo,
       nextUndo,
       undo: () => void undo(),
+      memos,
+      setMemo,
+      favorites,
+      setFavorites: setFavoritesState,
+      pathMoved,
     }),
     [
       workspace,
@@ -274,6 +294,11 @@ function ExplorerApp({ start }: { start: Start }) {
       recordUndo,
       nextUndo,
       undo,
+      memos,
+      setMemo,
+      favorites,
+      setFavoritesState,
+      pathMoved,
     ],
   );
 

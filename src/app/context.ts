@@ -1,5 +1,7 @@
 import { createContext, useContext, type Dispatch } from 'react';
 import type { FileSystem, TransferProgress } from '../core/fs';
+import type { Favorites } from '../core/favorites';
+import type { Memos } from '../core/memos';
 import type { UndoStep } from '../core/undo';
 import type { Action, Side, Workspace } from '../core/workspace';
 import type { Settings } from './settings';
@@ -30,6 +32,14 @@ export interface Explorer {
   /** What Ctrl+Z would take back now, if anything. */
   nextUndo: UndoStep | null;
   undo: () => void;
+  /** Notes on files and folders (PRD F-10). */
+  memos: Memos;
+  setMemo: (path: string, text: string) => void;
+  /** The user's favorite folders (PRD S-2). */
+  favorites: Favorites;
+  setFavorites: (change: (list: Favorites) => Favorites) => void;
+  /** An item went from `from` to `to` (renamed, moved, or copied): its notes and favorites follow. */
+  pathMoved: (from: string, to: string, copy?: boolean) => void;
 }
 
 export const ExplorerContext = createContext<Explorer | null>(null);
