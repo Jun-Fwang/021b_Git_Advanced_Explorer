@@ -18,7 +18,7 @@ import { ColumnHeader } from './ColumnHeader';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { focusList, onListCommand, useExplorer } from './context';
 import { beginDrag, onFilesDropped, useDragState, type DropMode } from './dragging';
-import { confirmAction, errorText, showError } from './platform';
+import { confirmAction, errorText, showError, showInfo } from './platform';
 
 const ROW_HEIGHT = 24;
 
@@ -64,6 +64,9 @@ interface Row {
 
 /** "Unfold all" (Ctrl+]) opens at most this many folders at a time, one level per press. */
 const UNFOLD_AT_ONCE = 300;
+
+/** Enter on more files than this asks first. */
+const OPEN_MANY = 10;
 
 const key = (p: string) => p.toLowerCase();
 
@@ -274,12 +277,63 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     else void attempt(() => fs.open(entry.path));
   }
 
-  function newFolder() {
-    const name = freeName('새 폴더', true, listing.entries?.map((e) => e.name) ?? []);
+  /** Enter: one item opens; several open every file and go into the first folder (as in 021). */
+  async function openChosen() {
+    const items = selected.size > 1 ? selection() : view[cursor] ? [view[cursor]] : [];
+    if (items.length <= 1) return items[0] && open(items[0]);
+    const files = items.filter((e) => !e.isDir);
+    const folder = items.find((e) => e.isDir);
+    if (files.length > OPEN_MANY && !(await confirmAction(`파일 ${files.length}개를 모두 열까요?`, '열기'))) return;
+    for (const f of files) await attempt(() => fs.open(f.path));
+    if (folder) onOpenFolder(folder.path);
+  }
+
+  function newFolder(parent = path) {
     void attempt(async () => {
-      const created = await fs.createDir(path, name);
+      const taken = samePath(parent, path) ? listing.entries : await fs.listDir(parent);
+      const name = freeName('새 폴더', true, taken?.map((e) => e.name) ?? []);
+      const created = await fs.createDir(parent, name);
+      // A folder made inside another one unfolds it, so the new name can be typed in place (PRD F-21).
+      if (!samePath(parent, path)) setListing((l) => ({ ...l, open: new Map(l.open).set(key(parent), []) }));
       pending.current = { paths: [created], rename: true };
     });
+  }
+
+  /** 동일 폴더 생성: a new folder next to `entry` with its name (" (2)"), to be renamed (PRD F-21). */
+  function sameFolder(entry: FsEntry) {
+    const dir = parentPath(entry.path) ?? path;
+    void attempt(async () => {
+      const siblings = await fs.listDir(dir);
+      const created = await fs.createDir(
+        dir,
+        freeName(
+          entry.name,
+          true,
+          siblings.map((e) => e.name),
+        ),
+      );
+      pending.current = { paths: [created], rename: true };
+    });
+  }
+
+  /** 폴더 비우기: everything inside goes to the recycle bin, after asking (PRD F-21). */
+  async function emptyFolder(entry: FsEntry) {
+    let inside: FsEntry[];
+    try {
+      inside = await fs.listDir(entry.path);
+    } catch (e) {
+      await showError(errorText(e));
+      return;
+    }
+    if (!inside.length) {
+      await showInfo(`'${entry.name}' 폴더는 이미 비어 있습니다.`);
+      return;
+    }
+    const ok = await confirmAction(
+      `'${entry.name}' 폴더 안의 ${inside.length}개 항목을 휴지통으로 보낼까요?`,
+      '비우기',
+    );
+    if (ok) await attempt(() => fs.trash(inside.map((e) => e.path)));
   }
 
   /** Copies or moves with the progress window; moved folders keep their tabs (PRD F-19, T-4). */
@@ -375,7 +429,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     else if (key === 'PageUp') moveCursor(cursor - page, e.shiftKey);
     else if (key === 'Home') moveCursor(0, e.shiftKey);
     else if (key === 'End') moveCursor(view.length - 1, e.shiftKey);
-    else if (key === 'Enter' && view[cursor]) open(view[cursor]);
+    else if (key === 'Enter' && view[cursor]) void openChosen();
     else if (key === 'ArrowRight' && !e.altKey && view[cursor]) {
       // Unfolds a folder; on an unfolded one, goes to what it holds.
       const entry = view[cursor];
@@ -470,6 +524,14 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         'separator',
         { label: '이름 바꾸기', shortcut: 'F2', disabled: !one, onClick: () => one && setRenaming(one.path) },
         { label: '휴지통으로 삭제', shortcut: 'Delete', onClick: () => void trash(items) },
+        ...(one?.isDir
+          ? ([
+              'separator',
+              { label: '하위 새 폴더 만들기', onClick: () => newFolder(one.path) },
+              { label: '동일 폴더 만들기', onClick: () => sameFolder(one) },
+              { label: '폴더 비우기', onClick: () => void emptyFolder(one) },
+            ] as MenuItem[])
+          : []),
         'separator',
         { label: '전체 경로 복사', shortcut: 'Ctrl+Shift+C', onClick: () => copyPaths(items) },
         {
@@ -488,7 +550,7 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: '새 폴더', shortcut: 'Ctrl+Shift+N', onClick: newFolder },
+        { label: '새 폴더', shortcut: 'Ctrl+Shift+N', onClick: () => newFolder() },
         { label: '붙여넣기', shortcut: 'Ctrl+V', disabled: !clipboard, onClick: () => paste() },
         'separator',
         { label: '새로 고침', shortcut: 'F5', onClick: refresh },

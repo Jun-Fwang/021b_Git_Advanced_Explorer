@@ -21,6 +21,22 @@ describe('workspace', () => {
     expect(shown(ws, 1)).toBe('D:\\');
   });
 
+  it('closes the other tabs and keeps a renamed tab name until the tab goes elsewhere (T-5, T-8)', () => {
+    let ws = createWorkspace(['A:\\', 'B:\\', 'C:\\'], ['D:\\']);
+    ws = reduce(ws, { type: 'renameTab', side: 0, index: 1, title: '  작업  ' });
+    expect(ws.panels[0].tabs[1].title).toBe('작업');
+    const saved = fromSaved(JSON.parse(JSON.stringify(toSaved(ws))), start);
+    expect(saved.panels[0].tabs.map((t) => t.title ?? null)).toEqual([null, '작업', null]);
+    ws = reduce(ws, { type: 'closeOtherTabs', side: 0, index: 1 });
+    expect(paths(ws, 0)).toEqual(['B:\\']);
+    expect(ws.panels[0].active).toBe(0);
+    ws = reduce(ws, { type: 'navigate', side: 0, path: 'B:\\x' });
+    expect(activeTab(ws.panels[0]).title).toBeUndefined();
+    ws = reduce(ws, { type: 'renameTab', side: 0, index: 0, title: '이름' });
+    ws = reduce(ws, { type: 'renameTab', side: 0, index: 0, title: ' ' });
+    expect(activeTab(ws.panels[0]).title).toBeUndefined();
+  });
+
   it('opening the shown folder again adds no history', () => {
     const ws = reduce(start, { type: 'navigate', side: 0, path: 'c:\\' });
     expect(activeTab(ws.panels[0]).history).toHaveLength(1);

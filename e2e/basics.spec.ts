@@ -308,3 +308,55 @@ test('empty space menu copies the folder path; buttons show where they go', asyn
   await page.getByRole('menuitem', { name: /이 폴더 경로 복사/ }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('C:\\Users');
 });
+
+test('tab menu names a tab and closes the other tabs (T-5, T-8)', async ({ page }) => {
+  const tabs = panel(page, 1).getByRole('tab');
+  await list(page, 1).focus();
+  await page.keyboard.press('Control+t');
+  await expect(tabs).toHaveCount(2);
+  await tabs.first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /탭 이름 바꾸기/ }).click();
+  const input = panel(page, 1).getByLabel('탭 이름');
+  await input.fill('자료함');
+  await input.press('Enter');
+  await expect(tabs.first()).toHaveText(/자료함/);
+  await page.reload();
+  await expect(tabs.first()).toHaveText(/자료함/);
+  await tabs.first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /다른 탭 모두 닫기/ }).click();
+  await expect(tabs).toHaveCount(1);
+  // Going to another folder drops the tab's own name.
+  await row(page, 1, '백업').dblclick();
+  await expect(tabs.first()).toHaveText(/백업/);
+});
+
+test('folder menu makes a folder inside, a same-name folder, and empties a folder (F-21)', async ({ page }) => {
+  const menuItem = async (name: string, item: string) => {
+    await row(page, 1, name).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  await menuItem('프로젝트', '하위 새 폴더 만들기');
+  const rename = list(page, 1).getByLabel('새 이름');
+  await expect(rename).toHaveValue('새 폴더');
+  await rename.fill('안쪽');
+  await rename.press('Enter');
+  await expect(row(page, 1, '안쪽')).toBeVisible();
+  await expect(row(page, 1, 'README.md')).toBeVisible();
+  await menuItem('백업', '동일 폴더 만들기');
+  await expect(list(page, 1).getByLabel('새 이름')).toHaveValue('백업 (2)');
+  await list(page, 1).getByLabel('새 이름').press('Enter');
+  await expect(row(page, 1, '백업 (2)')).toBeVisible();
+  await menuItem('프로젝트', '폴더 비우기');
+  await expect(row(page, 1, 'README.md')).toHaveCount(0);
+  await row(page, 1, '프로젝트').dblclick();
+  await expect(list(page, 1)).toContainText('빈 폴더입니다.');
+});
+
+test('Enter on several items goes into the first chosen folder (F-3)', async ({ page }) => {
+  await panel(page, 1).getByLabel('주소').fill('C:\\Users\\demo\\Documents');
+  await panel(page, 1).getByLabel('주소').press('Enter');
+  await row(page, 1, '보고서.docx').click();
+  await row(page, 1, '예산').click({ modifiers: ['Control'] });
+  await page.keyboard.press('Enter');
+  await expect(panel(page, 1).getByLabel('주소')).toHaveValue('C:\\Users\\demo\\Documents\\예산');
+});

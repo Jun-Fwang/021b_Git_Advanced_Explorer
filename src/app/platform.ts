@@ -10,6 +10,15 @@ export async function confirmAction(text: string, okLabel = '확인'): Promise<b
   return ask(text, { title: TITLE, kind: 'warning', okLabel, cancelLabel: '취소' });
 }
 
+/** A plain note (not an error), e.g. that there was nothing to do. */
+export async function showInfo(text: string): Promise<void> {
+  if (!isDesktop) {
+    window.alert(text);
+    return;
+  }
+  await message(text, { title: TITLE, kind: 'info' });
+}
+
 export async function showError(text: string): Promise<void> {
   if (!isDesktop) {
     window.alert(text);

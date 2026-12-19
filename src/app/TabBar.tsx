@@ -1,14 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { baseName } from '../core/fs';
-import { currentPath, type PanelState, type Side } from '../core/workspace';
+import { currentPath, tabTitle, type PanelState, type Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { useExplorer } from './context';
 import { beginDrag, onTabDropped, useDragState } from './dragging';
 
-/** The folder tabs of one panel (PRD T-2, T-3): click, middle-click to close, drag to reorder or to the other panel. */
+/**
+ * The folder tabs of one panel (PRD T-2, T-3, T-5, T-8): click, middle-click to close, drag to reorder
+ * or to the other panel; the menu also closes the other tabs and names a tab.
+ */
 export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
   const { dispatch } = useExplorer();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  /** The tab whose name is being edited (PRD T-5). */
+  const [naming, setNaming] = useState<string | null>(null);
   const drag = useDragState();
   /** Where a dragged tab would go in this bar: before the tab at this index. */
   const dropAt = drag.item?.kind === 'tab' && drag.over?.startsWith(`t:${side}:`) ? Number(drag.over.slice(4)) : null;
@@ -60,6 +65,7 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
                     onClick: () =>
                       dispatch({ type: 'moveTab', from: side, index, to: (1 - side) as Side, toIndex: 999 }),
                   },
+                  { label: '탭 이름 바꾸기', onClick: () => setNaming(tab.id) },
                   'separator',
                   {
                     label: '탭 닫기',
@@ -67,11 +73,29 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
                     disabled: panel.tabs.length <= 1,
                     onClick: () => dispatch({ type: 'closeTab', side, index }),
                   },
+                  {
+                    label: '다른 탭 모두 닫기',
+                    disabled: panel.tabs.length <= 1,
+                    onClick: () => dispatch({ type: 'closeOtherTabs', side, index }),
+                  },
                 ],
               });
             }}
           >
-            <span className="tab-label">{baseName(path)}</span>
+            {naming === tab.id ? (
+              <TabNameInput
+                value={tabTitle(tab, baseName)}
+                onDone={(title) => {
+                  setNaming(null);
+                  // An empty name, or the folder's own name, goes back to following the folder.
+                  if (title !== null) {
+                    dispatch({ type: 'renameTab', side, index, title: title === baseName(path) ? '' : title });
+                  }
+                }}
+              />
+            ) : (
+              <span className="tab-label">{tabTitle(tab, baseName)}</span>
+            )}
             {panel.tabs.length > 1 && (
               <button
                 className="tab-close"
@@ -90,5 +114,31 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
       </button>
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
     </div>
+  );
+}
+
+/** Edits a tab's name in place: Enter keeps it, Escape (or nothing typed) leaves it. */
+function TabNameInput({ value, onDone }: { value: string; onDone: (title: string | null) => void }) {
+  const done = useRef(false);
+  const finish = (title: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(title);
+  };
+  return (
+    <input
+      className="tab-name-input"
+      aria-label="탭 이름"
+      defaultValue={value}
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') finish(e.currentTarget.value);
+        if (e.key === 'Escape') finish(null);
+      }}
+      onBlur={(e) => finish(e.currentTarget.value)}
+    />
   );
 }

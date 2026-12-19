@@ -740,3 +740,13 @@ body.dragging * {
 .drag-ghost.nowhere {
   opacity: 0.6;
 }
+
+.tab-name-input {
+  width: 120px;
+  min-width: 0;
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--fg);
+}

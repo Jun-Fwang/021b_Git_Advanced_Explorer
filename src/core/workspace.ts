@@ -10,6 +10,8 @@ export interface TabState {
   /** Folders visited in this tab; `index` is the one shown. */
   history: string[];
   index: number;
+  /** A name the user gave the tab (PRD T-5); cleared when the tab goes to another folder, as in 021. */
+  title?: string;
 }
 
 export interface PanelState {
@@ -35,6 +37,17 @@ export function newTab(path: string): TabState {
 
 export const currentPath = (tab: TabState) => tab.history[tab.index];
 
+/** What the tab shows: its own name, or the folder's. */
+export const tabTitle = (tab: TabState, folderName: (path: string) => string) =>
+  tab.title || folderName(currentPath(tab));
+
+/** The same tab at history step `index`; another folder drops the tab's own name. */
+function goTo(tab: TabState, history: string[], index: number): TabState {
+  const next: TabState = { ...tab, history, index };
+  if (!samePath(history[index], currentPath(tab))) delete next.title;
+  return next;
+}
+
 export const activeTab = (panel: PanelState) => panel.tabs[panel.active];
 
 export function createWorkspace(left: string[], right: string[], focused: Side = 0, rightShown = true): Workspace {
@@ -48,6 +61,8 @@ export type Action =
   | { type: 'forward'; side: Side }
   | { type: 'newTab'; side: Side; path: string }
   | { type: 'closeTab'; side: Side; index: number }
+  | { type: 'closeOtherTabs'; side: Side; index: number }
+  | { type: 'renameTab'; side: Side; index: number; title: string }
   | { type: 'selectTab'; side: Side; index: number }
   | { type: 'moveTab'; from: Side; index: number; to: Side; toIndex: number }
   | { type: 'replaceCurrent'; side: Side; path: string }
@@ -82,15 +97,14 @@ export function reduce(ws: Workspace, action: Action): Workspace {
       return withActiveTab({ ...ws, focused: action.side }, action.side, (tab) => {
         if (samePath(currentPath(tab), action.path)) return tab;
         const history = [...tab.history.slice(0, tab.index + 1), action.path];
-        return { ...tab, history, index: history.length - 1 };
+        return goTo(tab, history, history.length - 1);
       });
     case 'back':
-      return withActiveTab(ws, action.side, (tab) => ({ ...tab, index: Math.max(0, tab.index - 1) }));
+      return withActiveTab(ws, action.side, (tab) => goTo(tab, tab.history, Math.max(0, tab.index - 1)));
     case 'forward':
-      return withActiveTab(ws, action.side, (tab) => ({
-        ...tab,
-        index: Math.min(tab.history.length - 1, tab.index + 1),
-      }));
+      return withActiveTab(ws, action.side, (tab) =>
+        goTo(tab, tab.history, Math.min(tab.history.length - 1, tab.index + 1)),
+      );
     case 'newTab':
       return withPanel({ ...ws, focused: action.side }, action.side, (panel) => ({
         tabs: [...panel.tabs, newTab(action.path)],
@@ -105,6 +119,22 @@ export function reduce(ws: Workspace, action: Action): Workspace {
           action.index < panel.active || panel.active >= tabs.length ? Math.max(0, panel.active - 1) : panel.active;
         return { tabs, active };
       });
+    case 'closeOtherTabs':
+      return withPanel(ws, action.side, (panel) => {
+        const tab = panel.tabs[action.index];
+        return tab ? { tabs: [tab], active: 0 } : panel;
+      });
+    case 'renameTab':
+      return withPanel(ws, action.side, (panel) => ({
+        ...panel,
+        tabs: panel.tabs.map((t, i) => {
+          if (i !== action.index) return t;
+          const title = action.title.trim();
+          const next: TabState = { ...t, title };
+          if (!title) delete next.title;
+          return next;
+        }),
+      }));
     case 'selectTab':
       return withPanel({ ...ws, focused: action.side }, action.side, (panel) => ({
         ...panel,
@@ -139,9 +169,17 @@ export function reduce(ws: Workspace, action: Action): Workspace {
       return withActiveTab(ws, action.side, (tab) => {
         // Going back would show the same folder twice: drop the step instead.
         if (tab.index > 0 && samePath(tab.history[tab.index - 1], action.path)) {
-          return { ...tab, history: tab.history.filter((_, i) => i !== tab.index), index: tab.index - 1 };
+          return goTo(
+            tab,
+            tab.history.filter((_, i) => i !== tab.index),
+            tab.index - 1,
+          );
         }
-        return { ...tab, history: tab.history.map((p, i) => (i === tab.index ? action.path : p)) };
+        return goTo(
+          tab,
+          tab.history.map((p, i) => (i === tab.index ? action.path : p)),
+          tab.index,
+        );
       });
     case 'renamePath': {
       // A folder was renamed or moved: every tab that shows it, or a folder inside it, follows.
@@ -165,14 +203,18 @@ export function reduce(ws: Workspace, action: Action): Workspace {
 
 /** What is saved between runs: the open folders of each panel, not their histories. */
 export interface SavedWorkspace {
-  panels: { paths: string[]; active: number }[];
+  panels: { paths: string[]; active: number; titles?: (string | null)[] }[];
   focused: Side;
   rightShown: boolean;
 }
 
 export function toSaved(ws: Workspace): SavedWorkspace {
   return {
-    panels: ws.panels.map((p) => ({ paths: p.tabs.map(currentPath), active: p.active })),
+    panels: ws.panels.map((p) => ({
+      paths: p.tabs.map(currentPath),
+      active: p.active,
+      ...(p.tabs.some((t) => t.title) ? { titles: p.tabs.map((t) => t.title ?? null) } : {}),
+    })),
     focused: ws.focused,
     rightShown: ws.rightShown,
   };
@@ -183,10 +225,17 @@ export function fromSaved(saved: unknown, fallback: Workspace): Workspace {
   const s = saved as Partial<SavedWorkspace> | null;
   if (!s || !Array.isArray(s.panels) || s.panels.length !== 2) return fallback;
   const panels = s.panels.map((p, i) => {
-    const paths = Array.isArray(p?.paths) ? p.paths.filter((x): x is string => typeof x === 'string' && !!x) : [];
-    if (!paths.length) return fallback.panels[i];
-    const active = Number.isInteger(p.active) ? Math.min(Math.max(0, p.active), paths.length - 1) : 0;
-    return { tabs: paths.map(newTab), active };
+    const raw = Array.isArray(p?.paths) ? p.paths : [];
+    const keep = raw.map((_, j) => j).filter((j) => typeof raw[j] === 'string' && !!raw[j]);
+    if (!keep.length) return fallback.panels[i];
+    const active = Number.isInteger(p.active) ? Math.min(Math.max(0, p.active), keep.length - 1) : 0;
+    const titles = Array.isArray(p.titles) ? p.titles : [];
+    const tabs = keep.map((j) => {
+      const tab = newTab(raw[j]);
+      const title = titles[j];
+      return typeof title === 'string' && title.trim() ? { ...tab, title: title.trim() } : tab;
+    });
+    return { tabs, active };
   }) as [PanelState, PanelState];
   const rightShown = s.rightShown !== false;
   const focused: Side = s.focused === 1 && rightShown ? 1 : 0;
