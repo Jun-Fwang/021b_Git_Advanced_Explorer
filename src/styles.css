@@ -250,6 +250,14 @@ button {
   background: var(--select);
 }
 
+.side-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+}
+
 .side-hint {
   margin: 4px 6px;
   color: var(--fg-muted);
@@ -696,6 +704,14 @@ body.col-resizing * {
 }
 
 /* Simple drawn icons: a folder tab shape and a page with a folded corner. */
+/* Windows' own icon (PRD V-10); the shapes below are drawn when there is none. */
+.shell-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+
 .file-icon {
   position: relative;
   flex: none;

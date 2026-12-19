@@ -3,6 +3,7 @@ import { moveFavorite, removeFavorite } from '../core/favorites';
 import { baseName, joinPath, samePath, type Drive } from '../core/fs';
 import { activeTab, currentPath } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
+import { FileIcon } from './FileIcon';
 import { focusList, useExplorer } from './context';
 import { errorText, showError } from './platform';
 
@@ -112,7 +113,9 @@ export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
           }
         }}
       >
-        <span className="side-icon">{icon}</span>
+        <span className="side-icon">
+          <FileIcon path={path} isDir fallback={icon} />
+        </span>
         {label}
       </button>
     </li>

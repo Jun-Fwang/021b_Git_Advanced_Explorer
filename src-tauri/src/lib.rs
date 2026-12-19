@@ -1,5 +1,6 @@
 mod archive;
 mod fs_ops;
+mod icons;
 mod watch;
 
 use fs_ops::{Drive, Entry, FolderSize};
@@ -283,6 +284,17 @@ async fn read_021_settings() -> Result<fs_ops::Legacy021Files, String> {
     blocking(|| Ok(fs_ops::read_021_settings(fs_ops::home_dir().as_ref()))).await
 }
 
+/// Windows' icons for these items, as PNG data URLs (PRD V-10). `large` is 32px instead of 16px.
+#[tauri::command]
+async fn file_icons(
+    items: Vec<icons::IconRequest>,
+    large: bool,
+    cache: tauri::State<'_, Arc<icons::IconCache>>,
+) -> Result<Vec<Option<String>>, String> {
+    let cache = Arc::clone(&cache);
+    blocking(move || Ok(cache.icons(&items, large))).await
+}
+
 /// Watches exactly these folders from now on; changes come as the `fs-changed` event (PRD F-14).
 #[tauri::command]
 fn watch_dirs(dirs: Vec<String>, watching: tauri::State<'_, watch::Watching>) {
@@ -294,6 +306,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(CancelFlag::default())
         .manage(SizeCancel::default())
+        .manage(Arc::new(icons::IconCache::default()))
         .setup(|app| {
             let handle = app.handle().clone();
             let watching = watch::Watching::new(move |dirs| {
@@ -323,6 +336,7 @@ pub fn run() {
             watch_dirs,
             properties,
             read_021_settings,
+            file_icons,
             trash_paths,
             open_path,
             reveal_path,

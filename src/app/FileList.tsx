@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { FileIcon } from './FileIcon';
 import { extensionOf, buildRows, formatBytes, formatDate, formatSize, freeName, typeLabel } from '../core/entries';
 import { COLUMN_LABELS, gridColumns, totalWidth, type ColumnKey } from '../core/columns';
 import { addFavorite, removeFavorite } from '../core/favorites';
@@ -820,7 +821,16 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
                       ) : (
                         <span className="twisty" />
                       )}
-                      <span className={`file-icon ${entry.isDir ? 'folder' : 'file'}`} data-ext={extensionOf(entry)} />
+                      <FileIcon
+                        path={entry.path}
+                        isDir={entry.isDir}
+                        fallback={
+                          <span
+                            className={`file-icon ${entry.isDir ? 'folder' : 'file'}`}
+                            data-ext={extensionOf(entry)}
+                          />
+                        }
+                      />
                       {renaming === entry.path ? (
                         <RenameInput entry={entry} onDone={(name, byKey) => commitRename(entry, name, byKey)} />
                       ) : (

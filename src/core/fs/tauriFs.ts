@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { Legacy021Files } from '../import021';
-import type { Drive, FileSystem, FolderSize, FsEntry, Properties, TransferProgress } from './types';
+import type { Drive, FileSystem, FolderSize, FsEntry, IconRequest, Properties, TransferProgress } from './types';
 
 /** Rust commands reject with a plain message string; turn it into an Error. */
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -39,6 +39,7 @@ export const tauriFs: FileSystem = {
   cancelSizes: () => call<void>('cancel_sizes'),
   properties: (path) => call<Properties>('properties', { path }),
   read021Settings: () => call<Legacy021Files>('read_021_settings'),
+  icons: (items: IconRequest[], large) => call<(string | null)[]>('file_icons', { items, large }),
   watch: (dirs) => call<void>('watch_dirs', { dirs }),
   onChange: (listener) => {
     const stop = listen<string[]>('fs-changed', (e) => listener(e.payload));

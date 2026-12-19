@@ -168,6 +168,7 @@ export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, ho
       }),
     // The e2e tests put 021 files here to try the import; the demo has none.
     read021Settings: () => run(() => (globalThis as { demo021?: Legacy021Files }).demo021 ?? {}),
+    icons: (items) => run(() => items.map(() => null)),
     watch: (dirs) => run(() => void (watched = dirs.map(normalizePath))),
     onChange: (listener) => {
       listeners.add(listener);

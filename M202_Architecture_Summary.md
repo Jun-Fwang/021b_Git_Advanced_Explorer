@@ -25,7 +25,8 @@ src-tauri/src/
  ├─ lib.rs             Tauri 명령 등록, 플러그인(dialog, opener, updater)
  ├─ fs_ops.rs          목록·드라이브·새 폴더·이름 바꾸기·복사·이동·폴더 크기·속성·021 설정 읽기 (테스트 있음), 휴지통은 trash 크레이트
  ├─ archive.rs         ZIP 압축·풀기 (zip 크레이트, F-11)
- └─ watch.rs           폴더 감시 (notify 크레이트, F-14)
+ ├─ watch.rs           폴더 감시 (notify 크레이트, F-14)
+ └─ icons.rs           Windows 아이콘 → PNG (windows-sys·png, V-10)
 ```
 
 ## 역할 분담

@@ -3,7 +3,7 @@ import { createMemoryFs } from './memoryFs';
 import { tauriFs } from './tauriFs';
 import type { FileSystem } from './types';
 
-export type { Drive, FileSystem, FolderSize, FsEntry, Properties, TransferProgress } from './types';
+export type { Drive, FileSystem, FolderSize, FsEntry, IconRequest, Properties, TransferProgress } from './types';
 export { CANCELLED } from './types';
 export * from './paths';
 

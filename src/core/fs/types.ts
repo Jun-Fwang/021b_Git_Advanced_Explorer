@@ -52,6 +52,12 @@ export interface Properties {
   system: boolean;
 }
 
+/** One item to get an icon for (PRD V-10). */
+export interface IconRequest {
+  path: string;
+  isDir: boolean;
+}
+
 /** Error message of a copy or move the user cancelled: not shown as an error. */
 export const CANCELLED = '취소했습니다.';
 
@@ -90,6 +96,11 @@ export interface FileSystem {
   properties(path: string): Promise<Properties>;
   /** 021's settings files from `~\.Advance_Explorer`, read only (PRD U-4). */
   read021Settings(): Promise<Legacy021Files>;
+  /**
+   * The icon Windows shows for each item, as an image URL, in order (PRD V-10). null where
+   * there is none (the demo disk has none: the list then draws its own folder and file shapes).
+   */
+  icons(items: IconRequest[], large: boolean): Promise<(string | null)[]>;
   /** Sends to the recycle bin. */
   trash(paths: string[]): Promise<void>;
   /** Opens a file with its default program. */
