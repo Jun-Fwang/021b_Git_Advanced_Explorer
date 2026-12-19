@@ -1,3 +1,4 @@
+import type { Legacy021Files } from '../import021';
 import { freeName } from '../entries';
 import { baseName, isWithin, joinPath, normalizePath, parentPath, samePath } from './paths';
 import type { Drive, FileSystem, FsEntry } from './types';
@@ -147,6 +148,26 @@ export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, ho
   let watched: string[] = [];
 
   return {
+    properties: (path) =>
+      run(() => {
+        const node = find(path);
+        if (!node) throw new FsError(`항목을 찾을 수 없습니다: ${path}`);
+        const p = normalizePath(path);
+        return {
+          name: node.name.replace(/\\$/, '') || p,
+          path: p,
+          isDir: node.isDir,
+          size: node.isDir ? 0 : node.size,
+          created: DEMO_TIME,
+          modified: node.modified,
+          accessed: node.modified,
+          hidden: !!node.hidden,
+          readonly: false,
+          system: false,
+        };
+      }),
+    // The e2e tests put 021 files here to try the import; the demo has none.
+    read021Settings: () => run(() => (globalThis as { demo021?: Legacy021Files }).demo021 ?? {}),
     watch: (dirs) => run(() => void (watched = dirs.map(normalizePath))),
     onChange: (listener) => {
       listeners.add(listener);

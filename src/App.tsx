@@ -20,8 +20,9 @@ import { ShortcutsDialog } from './app/ShortcutsDialog';
 import { Panel } from './app/Panel';
 import { loadJson, saveJson, STORAGE, useSettings, useStored } from './app/settings';
 import { parseFavorites, rebaseFavorites } from './core/favorites';
+import { isEmptyLegacy, mergeLegacy, parseLegacy021 } from './core/import021';
 import { parseMemos, remapMemos, setMemo as withMemo } from './core/memos';
-import { confirmAction, errorText, setWindowTitle, showError } from './app/platform';
+import { confirmAction, errorText, setWindowTitle, showError, showInfo } from './app/platform';
 import { Sidebar } from './app/Sidebar';
 import { useTheme } from './app/theme';
 import { TransferDialog } from './app/TransferDialog';
@@ -197,6 +198,62 @@ function ExplorerApp({ start }: { start: Start }) {
     [setMemos, setFavoritesState],
   );
 
+  /**
+   * Brings over 021's favorites, memos and tabs after asking (PRD U-4): by itself once on the
+   * first run when 021 left any, or from the Help menu. What 021b already has is kept.
+   */
+  const import021 = useCallback(
+    async (asked: boolean) => {
+      try {
+        const legacy = parseLegacy021(await fileSystem.read021Settings());
+        if (isEmptyLegacy(legacy)) {
+          if (asked) await showInfo('가져올 021 설정이 없습니다 (사용자 폴더의 .Advance_Explorer).');
+          return;
+        }
+        const tabCount = legacy.tabs ? legacy.tabs.panels.reduce((n, p) => n + p.paths.length, 0) : 0;
+        const what = [
+          legacy.favorites.length && `즐겨찾기 ${legacy.favorites.length}개`,
+          Object.keys(legacy.memos).length && `메모 ${Object.keys(legacy.memos).length}개`,
+          tabCount && `탭 ${tabCount}개`,
+        ]
+          .filter(Boolean)
+          .join(', ');
+        const ask = `021(이전 Advance Explorer)에 저장된 ${what}을(를) 가져올까요?\n이미 있는 즐겨찾기·메모는 그대로 두고, 탭은 021 의 탭으로 바뀝니다.`;
+        if (!(await confirmAction(ask, '가져오기'))) return;
+        const merged = mergeLegacy(favorites, memos, legacy);
+        setFavoritesState(merged.favorites);
+        setMemos(merged.memos);
+        if (legacy.tabs) {
+          // Folders that are gone since are left out.
+          const panels = await Promise.all(
+            legacy.tabs.panels.map(async (p) => {
+              const there = await Promise.all(p.paths.map((x) => fileSystem.isDir(x).catch(() => false)));
+              const paths = p.paths.filter((_, i) => there[i]);
+              return { paths, active: Math.min(p.active, Math.max(0, paths.length - 1)) };
+            }),
+          );
+          if (panels.some((p) => p.paths.length)) {
+            const ws = fromSaved({ ...legacy.tabs, panels, rightShown: true }, workspace);
+            dispatch({
+              type: 'replace',
+              workspace: { ...ws, rightShown: panels[1].paths.length > 0 || workspace.rightShown },
+            });
+          }
+        }
+      } catch (e) {
+        await showError(`021 설정을 가져오지 못했습니다: ${errorText(e)}`);
+      }
+    },
+    [favorites, memos, setFavoritesState, setMemos, workspace],
+  );
+  const offered021 = useRef(false);
+  useEffect(() => {
+    if (offered021.current || loadJson(STORAGE.imported021)) return;
+    offered021.current = true;
+    saveJson(STORAGE.imported021, true);
+    void import021(false);
+  }, [import021]);
+
   const [undoStack, setUndoStack] = useState<UndoStep[]>([]);
   const recordUndo = useCallback((step: UndoStep) => setUndoStack((s) => pushStep(s, step)), []);
   const nextUndo = undoStack.at(-1) ?? null;
@@ -333,7 +390,11 @@ function ExplorerApp({ start }: { start: Start }) {
   return (
     <ExplorerContext.Provider value={explorer}>
       <div className="app">
-        <MenuBar version={version} onShowShortcuts={() => setShowShortcuts(true)} />
+        <MenuBar
+          version={version}
+          onShowShortcuts={() => setShowShortcuts(true)}
+          onImport021={() => void import021(true)}
+        />
         <main
           className="workspace"
           style={{

@@ -1,3 +1,4 @@
+import type { Legacy021Files } from '../import021';
 /** One file or folder in a folder listing. */
 export interface FsEntry {
   name: string;
@@ -36,6 +37,21 @@ export interface FolderSize {
   errors: number;
 }
 
+/** What the properties window shows (PRD F-18). Times are milliseconds since 1970. */
+export interface Properties {
+  name: string;
+  path: string;
+  isDir: boolean;
+  /** The file's size; 0 for a folder (its total comes from `folderSize`). */
+  size: number;
+  created: number | null;
+  modified: number | null;
+  accessed: number | null;
+  hidden: boolean;
+  readonly: boolean;
+  system: boolean;
+}
+
 /** Error message of a copy or move the user cancelled: not shown as an error. */
 export const CANCELLED = '취소했습니다.';
 
@@ -71,6 +87,9 @@ export interface FileSystem {
   watch(dirs: string[]): Promise<void>;
   /** Calls `listener` with the folders whose contents changed (by any program); returns the unsubscribe. */
   onChange(listener: (dirs: string[]) => void): () => void;
+  properties(path: string): Promise<Properties>;
+  /** 021's settings files from `~\.Advance_Explorer`, read only (PRD U-4). */
+  read021Settings(): Promise<Legacy021Files>;
   /** Sends to the recycle bin. */
   trash(paths: string[]): Promise<void>;
   /** Opens a file with its default program. */

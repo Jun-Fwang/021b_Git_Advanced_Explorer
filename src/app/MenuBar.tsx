@@ -10,10 +10,11 @@ import { checkForUpdate } from './updater';
 interface Props {
   version: string;
   onShowShortcuts: () => void;
+  onImport021: () => void;
 }
 
 /** File / View / Help menus (PRD V-1..V-4). */
-export function MenuBar({ version, onShowShortcuts }: Props) {
+export function MenuBar({ version, onShowShortcuts, onImport021 }: Props) {
   const { workspace, dispatch, settings, updateSettings, clipboard, refresh, nextUndo, undo } = useExplorer();
   const [open, setOpen] = useState<{ name: string; x: number; y: number } | null>(null);
   const side = workspace.focused;
@@ -80,6 +81,7 @@ export function MenuBar({ version, onShowShortcuts }: Props) {
     도움말: [
       { label: '단축키', shortcut: 'F1', onClick: onShowShortcuts },
       { label: '업데이트 확인', onClick: () => void checkForUpdate(true) },
+      { label: '021 설정 가져오기 (즐겨찾기·메모·탭)', onClick: onImport021 },
       'separator',
       { label: `Advance Explorer ${version}`, disabled: true, onClick: () => {} },
     ],

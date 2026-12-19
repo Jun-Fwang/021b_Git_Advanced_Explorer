@@ -271,6 +271,18 @@ fn is_portable() -> bool {
         .unwrap_or(false)
 }
 
+/// The properties window's facts about one item (PRD F-18).
+#[tauri::command]
+async fn properties(path: String) -> Result<fs_ops::Properties, String> {
+    blocking(move || fs_ops::properties(path.as_ref())).await
+}
+
+/// 021's saved favorites, tabs and memos, to bring them over on the first run (PRD U-4).
+#[tauri::command]
+async fn read_021_settings() -> Result<fs_ops::Legacy021Files, String> {
+    blocking(|| Ok(fs_ops::read_021_settings(fs_ops::home_dir().as_ref()))).await
+}
+
 /// Watches exactly these folders from now on; changes come as the `fs-changed` event (PRD F-14).
 #[tauri::command]
 fn watch_dirs(dirs: Vec<String>, watching: tauri::State<'_, watch::Watching>) {
@@ -309,6 +321,8 @@ pub fn run() {
             folder_size,
             cancel_sizes,
             watch_dirs,
+            properties,
+            read_021_settings,
             trash_paths,
             open_path,
             reveal_path,

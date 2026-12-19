@@ -37,6 +37,86 @@ fn is_hidden(_meta: &fs::Metadata) -> bool {
     false
 }
 
+/// What the properties window shows (PRD F-18). Times are milliseconds since 1970.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Properties {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    /// The file's size; 0 for a folder (its total comes from `folder_size`).
+    pub size: u64,
+    pub created: Option<f64>,
+    pub modified: Option<f64>,
+    pub accessed: Option<f64>,
+    pub hidden: bool,
+    pub readonly: bool,
+    pub system: bool,
+}
+
+fn millis(t: io::Result<std::time::SystemTime>) -> Option<f64> {
+    t.ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as f64)
+}
+
+pub fn properties(path: &Path) -> Result<Properties, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("{}: {e}", path_string(path)))?;
+    #[cfg(windows)]
+    let (hidden, system) = {
+        use std::os::windows::fs::MetadataExt;
+        let a = meta.file_attributes();
+        (a & 0x2 != 0, a & 0x4 != 0)
+    };
+    #[cfg(not(windows))]
+    let (hidden, system) = (false, false);
+    Ok(Properties {
+        name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path_string(path)),
+        path: path_string(path),
+        is_dir: meta.is_dir(),
+        size: if meta.is_dir() { 0 } else { meta.len() },
+        created: millis(meta.created()),
+        modified: millis(meta.modified()),
+        accessed: millis(meta.accessed()),
+        hidden,
+        readonly: meta.permissions().readonly(),
+        system,
+    })
+}
+
+/// The settings files 021 left in `~\.Advance_Explorer`, read as they are (PRD U-4).
+/// Only read, never changed, so 021 keeps working.
+#[derive(Debug, Default, Serialize)]
+pub struct Legacy021Files {
+    pub favorites: Option<String>,
+    pub tabs: Option<String>,
+    pub memos: Option<String>,
+}
+
+/// A settings file bigger than this is not 021's.
+const LEGACY_MAX: u64 = 32 * 1024 * 1024;
+
+pub fn read_021_settings(home: &Path) -> Legacy021Files {
+    let dir = home.join(".Advance_Explorer");
+    let read = |name: &str| {
+        let p = dir.join(name);
+        let small = fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() <= LEGACY_MAX);
+        if small {
+            fs::read_to_string(p).ok()
+        } else {
+            None
+        }
+    };
+    Legacy021Files {
+        favorites: read("favorites.json"),
+        tabs: read("tabs.json"),
+        memos: read("file_memos.json"),
+    }
+}
+
 /// The folder's entries. Entries that cannot be read (removed meanwhile, no access) are left out.
 pub fn list_dir(path: &Path) -> io::Result<Vec<Entry>> {
     let mut out = Vec::new();
@@ -667,6 +747,26 @@ mod tests {
             }
         );
         assert!(folder_size(&root.join("a.bin"), &mut Silent).is_err());
+    }
+
+    #[test]
+    fn properties_and_021_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("a.txt"), "12345").unwrap();
+        let p = properties(&tmp.path().join("a.txt")).unwrap();
+        assert_eq!((p.name.as_str(), p.is_dir, p.size), ("a.txt", false, 5));
+        assert!(p.modified.is_some());
+        assert!(properties(&tmp.path().join("없음")).is_err());
+
+        assert!(read_021_settings(tmp.path()).favorites.is_none());
+        let dir = tmp.path().join(".Advance_Explorer");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("favorites.json"), "{}").unwrap();
+        fs::write(dir.join("file_memos.json"), "{\"a\": \"메모\"}").unwrap();
+        let got = read_021_settings(tmp.path());
+        assert_eq!(got.favorites.as_deref(), Some("{}"));
+        assert!(got.tabs.is_none());
+        assert!(got.memos.unwrap().contains("메모"));
     }
 
     #[test]

@@ -34,6 +34,8 @@ export const STORAGE = {
   workspace: 'advexp.workspace',
   favorites: 'advexp.favorites',
   memos: 'advexp.memos',
+  /** Set once 021's settings were offered on the first run (PRD U-4). */
+  imported021: 'advexp.imported021',
 } as const;
 
 export function loadJson(key: string): unknown {

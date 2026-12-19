@@ -17,6 +17,8 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl+C / Ctrl+X / Ctrl+V', '복사 / 잘라내기 / 붙여넣기'],
   ['끌어다 놓기 (Ctrl 누르면 복사)', '이동'],
   ['F2', '이름 바꾸기'],
+  ['F3', '메모 편집'],
+  ['Alt+Enter', '속성'],
   ['Delete', '휴지통으로 삭제'],
   ['Ctrl+Shift+N', '새 폴더'],
   ['Ctrl+Shift+C', '전체 경로 복사'],

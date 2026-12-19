@@ -797,3 +797,21 @@ body.dragging * {
 .size-busy {
   color: var(--fg-muted);
 }
+
+.dialog.properties {
+  min-width: 360px;
+  max-width: 560px;
+}
+
+.dialog.properties th {
+  padding: 3px 16px 3px 0;
+  color: var(--fg-muted);
+  font-weight: normal;
+  text-align: left;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.dialog.properties td {
+  word-break: break-all;
+}

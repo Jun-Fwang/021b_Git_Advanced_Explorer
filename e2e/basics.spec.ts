@@ -521,3 +521,45 @@ test('a file another program puts in a shown folder appears by itself (F-14)', a
   await expect(row(page, 1, '새 보고서.txt')).toBeVisible();
   await expect(row(page, 1, '안쪽 메모.txt')).toBeVisible();
 });
+
+test('properties: Alt+Enter and the menu show size, contents and dates (F-18)', async ({ page }) => {
+  await row(page, 1, '프로젝트').click();
+  await page.keyboard.press('Alt+Enter');
+  const dialog = page.getByRole('dialog', { name: '속성' });
+  await expect(dialog).toContainText('프로젝트 속성');
+  await expect(dialog.getByRole('row', { name: /크기/ })).toContainText('MB');
+  await expect(dialog.getByRole('row', { name: /내용/ })).toContainText('파일 3개, 폴더 1개');
+  await expect(dialog.getByRole('row', { name: /위치/ })).toContainText('D:\\');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await row(page, 1, '프로젝트').dblclick();
+  await row(page, 1, 'README.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '속성' }).click();
+  await expect(dialog.getByRole('row', { name: /크기/ })).toContainText('3,000 바이트');
+  await dialog.getByRole('button', { name: '확인' }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test('first run offers 021 settings and brings them over (U-4)', async ({ page }) => {
+  await page.evaluate(() => localStorage.clear());
+  await page.addInitScript(() => {
+    (globalThis as unknown as { demo021: unknown }).demo021 = {
+      favorites: JSON.stringify({ version: 1, items: [{ text: '📁 프로젝트', path: 'D:/프로젝트' }] }),
+      tabs: JSON.stringify({
+        left: { paths: ['D:/프로젝트', 'D:/없는 폴더', 'C:/Users'], current_index: 0 },
+        right: { paths: ['D:/백업'], current_index: 0 },
+        active_side: 'left',
+      }),
+      memos: JSON.stringify({ 'D:/프로젝트/README.md': '021 메모' }),
+    };
+  });
+  await page.reload();
+  await expect(page.getByRole('list', { name: '즐겨찾기' }).getByRole('button')).toHaveText([/프로젝트/]);
+  await expect(panel(page, 0).getByLabel('주소')).toHaveValue('D:\\프로젝트');
+  await expect(panel(page, 0).getByRole('tab')).toHaveCount(2);
+  await expect(panel(page, 1).getByLabel('주소')).toHaveValue('D:\\백업');
+  await expect(row(page, 0, 'README.md').locator('.col-memo')).toHaveText('021 메모');
+  // Only once: the next start does not ask again.
+  await page.reload();
+  await expect(panel(page, 0).getByRole('tab')).toHaveCount(2);
+});

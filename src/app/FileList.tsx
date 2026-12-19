@@ -8,6 +8,7 @@ import { baseName, CANCELLED, isWithin, parentPath, samePath, type FolderSize, t
 import type { Side } from '../core/workspace';
 import { ColumnHeader } from './ColumnHeader';
 import { ContextMenu, type MenuItem } from './ContextMenu';
+import { PropertiesDialog } from './PropertiesDialog';
 import { focusList, onListCommand, useExplorer } from './context';
 import { beginDrag, onFilesDropped, useDragState, type DropMode } from './dragging';
 import { confirmAction, errorText, showError, showInfo } from './platform';
@@ -113,6 +114,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     setSizes(new Map());
     stopSizing.current = true;
   }, [path]);
+  /** The item whose properties window is open (PRD F-18). */
+  const [propsFor, setPropsFor] = useState<string | null>(null);
   /** The item whose memo is being edited (PRD F-10). */
   const [memoEditing, setMemoEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -510,6 +513,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     else if (key === 'PageUp') moveCursor(cursor - page, e.shiftKey);
     else if (key === 'Home') moveCursor(0, e.shiftKey);
     else if (key === 'End') moveCursor(view.length - 1, e.shiftKey);
+    else if (key === 'Enter' && e.altKey)
+      setPropsFor(view[cursor] && selected.has(view[cursor].path) ? view[cursor].path : path);
     else if (key === 'Enter' && view[cursor]) void openChosen();
     else if (key === 'ArrowRight' && !e.altKey && view[cursor]) {
       // Unfolds a folder; on an unfolded one, goes to what it holds.
@@ -635,6 +640,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
           disabled: !one,
           onClick: () => one && void attempt(() => fs.reveal(one.path)),
         },
+        'separator',
+        { label: '속성', shortcut: 'Alt+Enter', disabled: !one, onClick: () => one && setPropsFor(one.path) },
       ],
     });
   }
@@ -657,6 +664,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
           onClick: () => void sizeFolders(view.filter((e) => e.isDir).map((e) => e.path)),
         },
         { label: 'Windows 탐색기에서 열기', onClick: () => void attempt(() => fs.open(path)) },
+        'separator',
+        { label: '이 폴더 속성', shortcut: 'Alt+Enter', onClick: () => setPropsFor(path) },
       ],
     });
   }
@@ -870,6 +879,15 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
         )}
       </div>
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {propsFor && (
+        <PropertiesDialog
+          path={propsFor}
+          onClose={() => {
+            setPropsFor(null);
+            focusList(side);
+          }}
+        />
+      )}
     </div>
   );
 }
