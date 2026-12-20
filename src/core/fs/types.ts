@@ -105,6 +105,8 @@ export interface FileSystem {
   trash(paths: string[]): Promise<void>;
   /** Opens a file with its default program. */
   open(path: string): Promise<void>;
+  /** Windows' "choose an app" dialog for one file; the picked app opens it (PRD F-23). */
+  openWith(path: string): Promise<void>;
   /** Shows the item in Windows Explorer. */
   reveal(path: string): Promise<void>;
 }

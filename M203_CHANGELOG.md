@@ -1,5 +1,12 @@
 # 변경 이력
 
+## [2026-12-20] 오른쪽 클릭 메뉴 "연결 프로그램..."
+
+### Added
+- 파일 하나를 오른쪽 클릭하면 "열기" 아래에 "연결 프로그램...": Windows 의 "앱 선택" 창이 앱 창 위에 뜨고, 고른 앱으로 연다. Shift 없이 늘 보이고 폴더에는 없음. 데모 디스크에서는 "설치한 앱에서만 됩니다" 안내 (PRD F-23)
+- Rust: `open_with.rs`, 명령 `open_with` (`SHOpenWithDialog`, 이미 쓰던 windows-sys). 취소하면 아무 일 없음
+- `FileSystem.openWith` (tauriFs·memoryFs), e2e: 파일 메뉴에만 있는지
+
 ## [2026-12-20] 주소줄 옆 즐겨찾기 버튼
 
 ### Added

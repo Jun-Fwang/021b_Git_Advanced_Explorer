@@ -1,6 +1,7 @@
 mod archive;
 mod fs_ops;
 mod icons;
+mod open_with;
 mod watch;
 
 use fs_ops::{Drive, Entry, FolderSize};
@@ -222,6 +223,19 @@ fn open_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Windows' "choose an app" dialog for one file, over this window (PRD F-23).
+#[tauri::command]
+async fn open_with(window: tauri::Window, path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    let owner = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let owner = {
+        let _ = window;
+        0
+    };
+    blocking(move || open_with::open_with(&path, owner)).await
+}
+
 /// Shows the item selected in Windows Explorer.
 #[tauri::command]
 fn reveal_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
@@ -339,6 +353,7 @@ pub fn run() {
             file_icons,
             trash_paths,
             open_path,
+            open_with,
             reveal_path,
             start_drag,
             is_portable

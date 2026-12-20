@@ -594,6 +594,9 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
       y: e.clientY,
       items: [
         { label: '열기', shortcut: 'Enter', disabled: !one, onClick: () => one && open(one) },
+        ...(one && !one.isDir
+          ? [{ label: '연결 프로그램...', onClick: () => void attempt(() => fs.openWith(one.path)) }]
+          : []),
         ...(one?.isDir
           ? [
               { label: '새 탭에서 열기', onClick: () => onOpenInNewTab(one.path) },

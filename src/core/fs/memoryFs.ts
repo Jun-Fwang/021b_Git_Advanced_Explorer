@@ -294,6 +294,8 @@ export function createMemoryFs(drives: Record<string, TreeSpec> = demoDrives, ho
         for (const p of paths) detach(p);
       }),
     open: () => Promise.resolve(),
+    openWith: () =>
+      Promise.reject(new Error('연결 프로그램은 설치한 앱에서만 됩니다 (데모 디스크에는 앱이 없습니다).')),
     reveal: () => Promise.resolve(),
   };
 }

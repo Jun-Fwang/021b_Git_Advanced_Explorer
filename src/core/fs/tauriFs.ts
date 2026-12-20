@@ -47,5 +47,6 @@ export const tauriFs: FileSystem = {
   },
   trash: (paths) => call<void>('trash_paths', { paths }),
   open: (path) => call<void>('open_path', { path }),
+  openWith: (path) => call<void>('open_with', { path }),
   reveal: (path) => call<void>('reveal_path', { path }),
 };

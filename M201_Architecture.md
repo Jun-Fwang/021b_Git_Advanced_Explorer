@@ -39,6 +39,7 @@
 ## 3-0. 압축·폴더 크기·속성
 
 - **아이콘** (V-10, `icons.rs`): Windows `SHGetFileInfo` 로 아이콘을 받아 PNG data URL 로 보낸다. 보통 파일은 확장자별로, 폴더는 하나로 한 번만 받고(`SHGFI_USEFILEATTRIBUTES`, 디스크를 읽지 않음), exe·바로 가기·아이콘 파일, 읽기 전용·시스템 속성이 있는 폴더(desktop.ini 로 아이콘을 바꾼 특수 폴더), 드라이브만 경로마다 받는다. Rust 가 앱이 켜 있는 동안 기억한다. 화면은 `core/icons.ts` 가 한 번 그릴 때 필요한 것을 모아 한 번에 묻고, `FileIcon` 이 받은 아이콘을 그린다. 화면 배율이 1.5배 이상이면 32px 아이콘을 받아 16px 로 그린다. 데모 디스크는 아이콘이 없어 직접 그린 폴더·파일 모양을 쓴다.
+- **연결 프로그램** (F-23, `open_with.rs`): Windows `SHOpenWithDialog` 를 앱 창(hwnd)을 주인으로 띄운다. 창이 닫힐 때까지 기다리므로 `spawn_blocking` 스레드에서 COM(STA)을 켜고 부른다. 취소는 오류가 아니다. 데모 디스크는 안내 문구만 보인다.
 - **ZIP** (F-11, `archive.rs`): 압축은 `Walker` 와 같은 링크 반복 규칙으로 훑으며(`fs_ops::walk`) deflate 로 담는다. 만드는 ZIP 이 담는 폴더 안에 있으면 자기 자신은 뺀다. 취소·실패하면 만들던 ZIP 을 지운다(사용자 파일이 아니라 이 명령이 쓰던 파일). 풀기는 `enclosed_name` 으로 `..\` 같은 바깥 경로를 건너뛰고, 맨 위 이름이 겹치면 한 번만 " (2)" 를 붙여 안쪽이 함께 따라가게 한다. 덮어쓰지 않는다. 진행 창·취소는 복사와 같은 `Channel`·`CancelFlag`.
 - **폴더 크기** (F-12): `fs_ops::folder_size` 가 파일 수·폴더 수·바이트·읽지 못한 수를 센다. 취소 플래그는 복사와 따로(`SizeCancel`) 둬서 복사 중에도 계산·중지할 수 있다. 화면은 `FileList` 의 `sizes`(경로 → 결과)에 두고, 다른 폴더로 가면 비운다.
 - **속성** (F-18): `fs_ops::properties` 가 크기·세 날짜·특성(읽기 전용·숨김·시스템)을 주고, 폴더면 `PropertiesDialog` 가 `folderSize` 로 안쪽을 센다.

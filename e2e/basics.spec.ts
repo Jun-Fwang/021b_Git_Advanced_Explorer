@@ -492,6 +492,21 @@ test('favorites: the star beside the address adds and removes the open folder (S
   await expect(favs).toHaveCount(0);
 });
 
+test('"Open with" is on the menu of one file, not of a folder (F-23)', async ({ page }) => {
+  const openWith = page.getByRole('menuitem', { name: '연결 프로그램...' });
+  await row(page, 1, '프로젝트').dblclick();
+  await row(page, 1, 'src').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: '새 탭에서 열기' })).toBeVisible();
+  await expect(openWith).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await row(page, 1, 'README.md').click({ button: 'right' });
+  // The demo disk has no apps: it says so instead of showing Windows' dialog.
+  // The shared handler accepts it; this only reads what it said.
+  const said = page.waitForEvent('dialog').then((d) => d.message());
+  await openWith.click();
+  expect(await said).toContain('설치한 앱에서만');
+});
+
 test('folder sizes: one by its button, all by the toolbar, selection adds them up (F-12)', async ({ page }) => {
   const size = (name: string) => row(page, 1, name).locator('.col-size');
   await expect(size('프로젝트').getByRole('button', { name: '폴더 크기 계산' })).toBeVisible();
