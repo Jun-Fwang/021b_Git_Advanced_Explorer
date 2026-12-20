@@ -236,6 +236,40 @@ test('dragging a tab reorders it or moves it to the other panel (T-3)', async ({
   await expect(tabs(1)).toHaveCount(2);
 });
 
+test('tabs go to the stash and back, and onto the favorites, by dragging (S-4)', async ({ page }) => {
+  const tabs = (side: 0 | 1) => panel(page, side).getByRole('tab');
+  const stashBox = page.locator('.side-section[data-drop-place="stash"]');
+  const stashed = page.getByRole('list', { name: '임시 보관' }).getByRole('button');
+  const favs = page.getByRole('list', { name: '즐겨찾기' }).getByRole('button');
+  await list(page, 0).focus();
+  await page.keyboard.press('Control+t');
+  await row(page, 0, 'Users').dblclick();
+  await expect(tabs(0)).toHaveCount(2);
+  // A tab dropped on the stash closes and is kept there, also after a restart.
+  await dragWithMouse(page, tabs(0).nth(1), stashBox);
+  await expect(tabs(0)).toHaveCount(1);
+  await expect(stashed).toHaveText([/Users/]);
+  await page.reload();
+  await expect(stashed).toHaveText([/Users/]);
+  // A tab dropped on the favorites is added there and stays open; the last tab of a panel stays too.
+  await dragWithMouse(page, tabs(1).first(), page.getByRole('heading', { name: '⭐ 즐겨찾기' }));
+  await expect(favs).toHaveText([/D:/]);
+  await expect(tabs(1)).toHaveCount(1);
+  // A stored tab dropped on a tab bar opens there and leaves the stash.
+  await dragWithMouse(page, stashed.first(), tabs(1).first());
+  await expect(tabs(1)).toHaveCount(2);
+  await expect(tabs(1).first()).toHaveText(/Users/);
+  await expect(tabs(1).first()).toHaveAttribute('aria-selected', 'true');
+  await expect(stashed).toHaveCount(0);
+  // The tab menu puts a tab away too, and a click takes it out into the focused panel.
+  await tabs(1).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '임시 보관 (탭 닫기)' }).click();
+  await expect(tabs(1)).toHaveCount(1);
+  await stashed.first().click();
+  await expect(tabs(1)).toHaveCount(2);
+  await expect(stashed).toHaveCount(0);
+});
+
 test('columns resize, fit on header double-click, move, and are kept (F-13)', async ({ page }) => {
   const header = (name: string) => panel(page, 0).getByRole('columnheader', { name, exact: true });
   const width = async (name: string) => (await header(name).boundingBox())!.width;

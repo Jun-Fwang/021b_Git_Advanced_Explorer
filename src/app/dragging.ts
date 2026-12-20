@@ -12,14 +12,21 @@ import type { Side } from '../core/workspace';
  * drag (Rust `start_drag`), which Explorer and other programs accept as a copy.
  *
  * Drop targets are marked in the page: `data-drop-folder="<path>"` inside a
- * `.file-list[data-side]`, and `data-drop-tab="<index>"` inside a `.tab-bar[data-side]`.
+ * `.file-list[data-side]`, `data-drop-tab="<index>"` inside a `.tab-bar[data-side]`, and
+ * `data-drop-place="stash|favorites"` on a sidebar section, which takes a dragged tab (PRD S-4).
  */
 
-export type DragItem = { kind: 'files'; paths: string[] } | { kind: 'tab'; side: Side; index: number };
+/** A sidebar section a tab can be dropped on: put away, or added as a favorite. */
+export type Place = 'stash' | 'favorites';
+
+export type DragItem =
+  | { kind: 'files'; paths: string[] }
+  | { kind: 'tab'; side: Side; index: number }
+  | { kind: 'stash'; index: number; label: string };
 
 export interface DragState {
   item: DragItem | { kind: 'outside' } | null;
-  /** The target under the mouse: `f:<side>:<path>` or `t:<side>:<index>`. */
+  /** The target under the mouse: `f:<side>:<path>`, `t:<side>:<index>` or `p:<place>`. */
   over: string | null;
   x: number;
   y: number;
@@ -30,6 +37,8 @@ export interface DragState {
 export type DropMode = 'move' | 'copy' | 'outside';
 type FilesDrop = (dest: string, paths: string[], mode: DropMode) => void;
 type TabDrop = (from: Side, index: number, to: Side, toIndex: number) => void;
+type PlaceDrop = (place: Place, side: Side, index: number) => void;
+type StashDrop = (stashIndex: number, to: Side, toIndex: number) => void;
 
 /** Moving less than this from the press is still a click. */
 const THRESHOLD = 5;
@@ -38,6 +47,8 @@ let state: DragState = { item: null, over: null, x: 0, y: 0, copy: false };
 const listeners = new Set<() => void>();
 const filesDrop = new Map<Side, FilesDrop>();
 let tabDrop: TabDrop | null = null;
+let placeDrop: PlaceDrop | null = null;
+let stashDrop: StashDrop | null = null;
 
 function set(next: Partial<DragState>) {
   state = { ...state, ...next };
@@ -69,12 +80,35 @@ export function onTabDropped(handler: TabDrop): () => void {
   };
 }
 
-type Target = { kind: 'folder'; side: Side; path: string } | { kind: 'tab'; side: Side; index: number };
+/** A tab dropped on a sidebar section (PRD S-4). */
+export function onPlaceDropped(handler: PlaceDrop): () => void {
+  placeDrop = handler;
+  return () => {
+    if (placeDrop === handler) placeDrop = null;
+  };
+}
+
+/** A stored tab dropped on a tab bar (PRD S-4). */
+export function onStashDropped(handler: StashDrop): () => void {
+  stashDrop = handler;
+  return () => {
+    if (stashDrop === handler) stashDrop = null;
+  };
+}
+
+type Target =
+  | { kind: 'folder'; side: Side; path: string }
+  | { kind: 'tab'; side: Side; index: number }
+  | { kind: 'place'; place: Place };
 
 function targetAt(x: number, y: number, item: DragState['item']): Target | null {
   const el = document.elementFromPoint(x, y);
   if (!(el instanceof Element) || !item) return null;
   if (item.kind === 'tab') {
+    const place = el.closest<HTMLElement>('[data-drop-place]')?.dataset.dropPlace;
+    if (place === 'stash' || place === 'favorites') return { kind: 'place', place };
+  }
+  if (item.kind === 'tab' || item.kind === 'stash') {
     const tab = el.closest<HTMLElement>('[data-drop-tab]');
     const bar = tab?.closest<HTMLElement>('.tab-bar[data-side]');
     return tab && bar
@@ -89,7 +123,13 @@ function targetAt(x: number, y: number, item: DragState['item']): Target | null 
 }
 
 const keyOf = (t: Target | null) =>
-  !t ? null : t.kind === 'folder' ? `f:${t.side}:${t.path}` : `t:${t.side}:${t.index}`;
+  !t
+    ? null
+    : t.kind === 'folder'
+      ? `f:${t.side}:${t.path}`
+      : t.kind === 'tab'
+        ? `t:${t.side}:${t.index}`
+        : `p:${t.place}`;
 
 /** Swallows the click that follows the mouse-up of a drag, so it does not select the item under it. */
 function swallowNextClick() {
@@ -151,6 +191,10 @@ export function beginDrag(press: { clientX: number; clientY: number; button: num
       filesDrop.get(target.side)?.(target.path, done.paths, e.ctrlKey ? 'copy' : 'move');
     } else if (done.kind === 'tab' && target?.kind === 'tab') {
       tabDrop?.(done.side, done.index, target.side, target.index);
+    } else if (done.kind === 'tab' && target?.kind === 'place') {
+      placeDrop?.(target.place, done.side, done.index);
+    } else if (done.kind === 'stash' && target?.kind === 'tab') {
+      stashDrop?.(done.index, target.side, target.index);
     }
   };
   const key = (e: KeyboardEvent) => {

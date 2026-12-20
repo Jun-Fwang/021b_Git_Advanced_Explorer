@@ -60,6 +60,8 @@ export type Action =
   | { type: 'back'; side: Side }
   | { type: 'forward'; side: Side }
   | { type: 'newTab'; side: Side; path: string }
+  /** Opens a tab at `index` of a panel (a stored tab taken back out, PRD S-4). */
+  | { type: 'openTab'; side: Side; index: number; path: string; title?: string }
   | { type: 'closeTab'; side: Side; index: number }
   | { type: 'closeOtherTabs'; side: Side; index: number }
   | { type: 'renameTab'; side: Side; index: number; title: string }
@@ -110,6 +112,17 @@ export function reduce(ws: Workspace, action: Action): Workspace {
         tabs: [...panel.tabs, newTab(action.path)],
         active: panel.tabs.length,
       }));
+    case 'openTab': {
+      const tab = newTab(action.path);
+      if (action.title?.trim()) tab.title = action.title.trim();
+      const next = withPanel({ ...ws, focused: action.side }, action.side, (panel) => {
+        const tabs = [...panel.tabs];
+        const index = Math.min(Math.max(0, action.index), tabs.length);
+        tabs.splice(index, 0, tab);
+        return { tabs, active: index };
+      });
+      return { ...next, rightShown: next.rightShown || action.side === 1 };
+    }
     case 'closeTab':
       return withPanel(ws, action.side, (panel) => {
         // The last tab of a panel stays: a panel always shows a folder.

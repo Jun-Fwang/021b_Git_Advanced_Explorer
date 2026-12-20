@@ -1,22 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
+import { addFavorite } from '../core/favorites';
 import { baseName } from '../core/fs';
+import { addToStash } from '../core/stash';
 import { currentPath, tabTitle, type PanelState, type Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { useExplorer } from './context';
 import { beginDrag, onTabDropped, useDragState } from './dragging';
 
 /**
- * The folder tabs of one panel (PRD T-2, T-3, T-5, T-8): click, middle-click to close, drag to reorder
- * or to the other panel; the menu also closes the other tabs and names a tab.
+ * The folder tabs of one panel (PRD T-2, T-3, T-5, T-8, S-4): click, middle-click to close, drag to
+ * reorder, to the other panel, or to the sidebar's stash or favorites; the menu also closes the other
+ * tabs, names a tab and puts it away.
  */
 export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
-  const { dispatch } = useExplorer();
+  const { dispatch, setStash, setFavorites } = useExplorer();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   /** The tab whose name is being edited (PRD T-5). */
   const [naming, setNaming] = useState<string | null>(null);
   const drag = useDragState();
   /** Where a dragged tab would go in this bar: before the tab at this index. */
-  const dropAt = drag.item?.kind === 'tab' && drag.over?.startsWith(`t:${side}:`) ? Number(drag.over.slice(4)) : null;
+  const dropAt =
+    (drag.item?.kind === 'tab' || drag.item?.kind === 'stash') && drag.over?.startsWith(`t:${side}:`)
+      ? Number(drag.over.slice(4))
+      : null;
 
   useEffect(
     () => onTabDropped((from, index, to, toIndex) => dispatch({ type: 'moveTab', from, index, to, toIndex })),
@@ -66,7 +72,16 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
                       dispatch({ type: 'moveTab', from: side, index, to: (1 - side) as Side, toIndex: 999 }),
                   },
                   { label: '탭 이름 바꾸기', onClick: () => setNaming(tab.id) },
+                  { label: '즐겨찾기에 추가', onClick: () => setFavorites((f) => addFavorite(f, path)) },
                   'separator',
+                  {
+                    label: '임시 보관 (탭 닫기)',
+                    disabled: panel.tabs.length <= 1,
+                    onClick: () => {
+                      setStash((s) => addToStash(s, path, tab.title));
+                      dispatch({ type: 'closeTab', side, index });
+                    },
+                  },
                   {
                     label: '탭 닫기',
                     shortcut: 'Ctrl+W',

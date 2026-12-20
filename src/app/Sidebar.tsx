@@ -1,10 +1,12 @@
-import { useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { moveFavorite, removeFavorite } from '../core/favorites';
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { addFavorite, moveFavorite, removeFavorite } from '../core/favorites';
 import { baseName, joinPath, samePath, type Drive } from '../core/fs';
-import { activeTab, currentPath } from '../core/workspace';
+import { addToStash, removeFromStash, type StashItem } from '../core/stash';
+import { activeTab, currentPath, type Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { FileIcon } from './FileIcon';
 import { focusList, useExplorer } from './context';
+import { beginDrag, onPlaceDropped, onStashDropped, useDragState, type Place } from './dragging';
 import { errorText, showError } from './platform';
 
 const QUICK = [
@@ -21,11 +23,14 @@ const DRIVE_ICON: Record<Drive['kind'], string> = { fixed: '💽', removable: '�
 const MOVE_THRESHOLD = 5;
 
 /**
- * Quick places, the user's favorites and the drives (PRD S-1, S-2); a click opens it in the
- * focused panel. Favorites are dragged to reorder and have a menu (Explorer, copy path, remove).
+ * Quick places, the user's favorites, the drives and the tabs put away (PRD S-1, S-2, S-4); a click
+ * opens it in the focused panel. Favorites are dragged to reorder and have a menu (Explorer, copy
+ * path, remove). A tab dragged onto the favorites is added there; onto the stash it is put away
+ * (closed). A stored tab dragged onto a tab bar, or clicked, opens as a tab again and leaves the list.
  */
 export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
-  const { fs, workspace, dispatch, favorites, setFavorites } = useExplorer();
+  const { fs, workspace, dispatch, favorites, setFavorites, stash, setStash } = useExplorer();
+  const drag = useDragState();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   /** A favorite being dragged and the gap it would go to. */
   const [moving, setMoving] = useState<{ from: number; to: number } | null>(null);
@@ -36,6 +41,53 @@ export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
     focusList(side);
   };
   const copyPath = (path: string) => void navigator.clipboard?.writeText(path);
+
+  useEffect(
+    () =>
+      onPlaceDropped((place, from, index) => {
+        const tab = workspace.panels[from].tabs[index];
+        if (!tab) return;
+        const path = currentPath(tab);
+        if (place === 'favorites') return setFavorites((f) => addFavorite(f, path));
+        setStash((s) => addToStash(s, path, tab.title));
+        // A panel keeps its last tab (it always shows a folder): that one is stored but stays open.
+        dispatch({ type: 'closeTab', side: from, index });
+      }),
+    [workspace, dispatch, setFavorites, setStash],
+  );
+
+  /** Opens a stored tab again (at the end of the focused panel unless dropped somewhere) and takes it out. */
+  const takeOut = (index: number, to: Side = side, at = workspace.panels[to].tabs.length) => {
+    const item = stash[index];
+    if (!item) return;
+    dispatch({ type: 'openTab', side: to, index: at, path: item.path, title: item.title });
+    setStash((s) => removeFromStash(s, index));
+    focusList(to);
+  };
+  useEffect(() => onStashDropped((index, to, at) => takeOut(index, to, at)));
+
+  /** Marks the sections a dragged tab can go to, and the one under the mouse. */
+  const dropClass = (place: Place) =>
+    drag.item?.kind === 'tab' ? ` drop-ready${drag.over === `p:${place}` ? ' drop-on' : ''}` : '';
+
+  function openStashMenu(e: ReactMouseEvent, index: number, item: StashItem) {
+    e.preventDefault();
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: '탭으로 열기', onClick: () => takeOut(index) },
+        {
+          label: 'Windows 탐색기에서 열기',
+          onClick: () => void fs.open(item.path).catch((err: unknown) => showError(errorText(err))),
+        },
+        { label: '경로 복사', shortcut: 'Ctrl+Shift+C', onClick: () => copyPath(item.path) },
+        'separator',
+        { label: '임시 보관에서 제거', onClick: () => setStash((s) => removeFromStash(s, index)) },
+        { label: '임시 보관 모두 비우기', onClick: () => setStash(() => []) },
+      ],
+    });
+  }
 
   function openMenu(e: ReactMouseEvent, path: string, favorite: boolean) {
     e.preventDefault();
@@ -127,8 +179,10 @@ export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
       <div className="side-section">
         <ul>{QUICK.map((q) => item(q.label, q.sub ? joinPath(home, q.sub) : home, q.sub ? '📁' : '🏠'))}</ul>
       </div>
-      <h2>⭐ 즐겨찾기</h2>
-      <div className="side-section">
+      <h2 className={dropClass('favorites').trim() || undefined} data-drop-place="favorites">
+        ⭐ 즐겨찾기
+      </h2>
+      <div className={`side-section${dropClass('favorites')}`} data-drop-place="favorites">
         {favorites.length ? (
           <ul aria-label="즐겨찾기">{favorites.map((f, i) => item(baseName(f), f, '⭐', i))}</ul>
         ) : (
@@ -138,6 +192,41 @@ export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
       <h2>💾 드라이브</h2>
       <div className="side-section">
         <ul>{drives.map((d) => item(`${d.label} (${baseName(d.path)})`, d.path, DRIVE_ICON[d.kind]))}</ul>
+      </div>
+      <h2 className={dropClass('stash').trim() || undefined} data-drop-place="stash">
+        🗂️ 임시 보관
+      </h2>
+      <div className={`side-section${dropClass('stash')}`} data-drop-place="stash">
+        {stash.length ? (
+          <ul aria-label="임시 보관">
+            {stash.map((s, i) => {
+              const label = s.title || baseName(s.path);
+              return (
+                <li key={s.path}>
+                  <button
+                    title={`${s.path}\n클릭하거나 탭 줄로 끌어 놓으면 탭으로 다시 엽니다`}
+                    onClick={() => takeOut(i)}
+                    onMouseDown={(e) => beginDrag(e, () => ({ kind: 'stash', index: i, label }))}
+                    onContextMenu={(e) => openStashMenu(e, i, s)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
+                        e.preventDefault();
+                        copyPath(s.path);
+                      }
+                    }}
+                  >
+                    <span className="side-icon">
+                      <FileIcon path={s.path} isDir fallback="🗂️" />
+                    </span>
+                    {label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="side-hint">탭을 여기로 끌어 놓으면 탭을 닫고 임시로 보관합니다.</p>
+        )}
       </div>
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
     </nav>

@@ -22,6 +22,7 @@ import { loadJson, saveJson, STORAGE, useSettings, useStored } from './app/setti
 import { parseFavorites, rebaseFavorites } from './core/favorites';
 import { isEmptyLegacy, mergeLegacy, parseLegacy021 } from './core/import021';
 import { parseMemos, remapMemos, setMemo as withMemo } from './core/memos';
+import { parseStash, rebaseStash } from './core/stash';
 import { confirmAction, errorText, setWindowTitle, showError, showInfo } from './app/platform';
 import { Sidebar } from './app/Sidebar';
 import { useTheme } from './app/theme';
@@ -189,13 +190,17 @@ function ExplorerApp({ start }: { start: Start }) {
 
   const [memos, setMemos] = useStored(STORAGE.memos, parseMemos);
   const [favorites, setFavoritesState] = useStored(STORAGE.favorites, parseFavorites);
+  const [stash, setStash] = useStored(STORAGE.stash, parseStash);
   const setMemo = useCallback((path: string, text: string) => setMemos((m) => withMemo(m, path, text)), [setMemos]);
   const pathMoved = useCallback(
     (from: string, to: string, copy = false) => {
       setMemos((m) => remapMemos(m, from, to, copy));
-      if (!copy) setFavoritesState((f) => rebaseFavorites(f, from, to));
+      if (!copy) {
+        setFavoritesState((f) => rebaseFavorites(f, from, to));
+        setStash((s) => rebaseStash(s, from, to));
+      }
     },
-    [setMemos, setFavoritesState],
+    [setMemos, setFavoritesState, setStash],
   );
 
   /**
@@ -362,6 +367,8 @@ function ExplorerApp({ start }: { start: Start }) {
       setMemo,
       favorites,
       setFavorites: setFavoritesState,
+      stash,
+      setStash,
       pathMoved,
       showDirs,
     }),
@@ -381,6 +388,8 @@ function ExplorerApp({ start }: { start: Start }) {
       setMemo,
       favorites,
       setFavoritesState,
+      stash,
+      setStash,
       pathMoved,
       showDirs,
     ],

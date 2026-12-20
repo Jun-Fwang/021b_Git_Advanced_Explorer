@@ -1,6 +1,7 @@
 import { createContext, useContext, type Dispatch } from 'react';
 import type { FileSystem, TransferProgress } from '../core/fs';
 import type { Favorites } from '../core/favorites';
+import type { Stash } from '../core/stash';
 import type { Memos } from '../core/memos';
 import type { UndoStep } from '../core/undo';
 import type { Action, Side, Workspace } from '../core/workspace';
@@ -38,7 +39,10 @@ export interface Explorer {
   /** The user's favorite folders (PRD S-2). */
   favorites: Favorites;
   setFavorites: (change: (list: Favorites) => Favorites) => void;
-  /** An item went from `from` to `to` (renamed, moved, or copied): its notes and favorites follow. */
+  /** Tabs put away in the sidebar, newest first (PRD S-4). */
+  stash: Stash;
+  setStash: (change: (list: Stash) => Stash) => void;
+  /** An item went from `from` to `to` (renamed, moved, or copied): its notes, favorites and stored tabs follow. */
   pathMoved: (from: string, to: string, copy?: boolean) => void;
   /** The folders a panel's list shows (its folder and the unfolded ones), to watch them (PRD F-14). */
   showDirs: (side: Side, dirs: string[]) => void;

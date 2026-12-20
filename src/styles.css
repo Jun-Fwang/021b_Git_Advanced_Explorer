@@ -264,6 +264,17 @@ button {
   font-size: 11px;
 }
 
+/* A dragged tab can go to these sections (PRD S-4); the one under the mouse is lit. */
+.sidebar .drop-ready {
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+}
+
+.sidebar .drop-on {
+  outline: 2px solid var(--accent);
+  background: var(--select);
+}
+
 .sidebar li.drop-before {
   box-shadow: inset 0 2px 0 var(--accent);
 }

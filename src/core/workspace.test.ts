@@ -21,6 +21,18 @@ describe('workspace', () => {
     expect(shown(ws, 1)).toBe('D:\\');
   });
 
+  it('opens a stored tab at a place in a panel, with its name, and shows that panel (S-4)', () => {
+    let ws = createWorkspace(['A:\\', 'B:\\'], ['D:\\'], 0, false);
+    ws = reduce(ws, { type: 'openTab', side: 0, index: 1, path: 'C:\\x', title: '보관' });
+    expect(paths(ws, 0)).toEqual(['A:\\', 'C:\\x', 'B:\\']);
+    expect(ws.panels[0].active).toBe(1);
+    expect(ws.panels[0].tabs[1].title).toBe('보관');
+    ws = reduce(ws, { type: 'openTab', side: 1, index: 99, path: 'E:\\' });
+    expect(paths(ws, 1)).toEqual(['D:\\', 'E:\\']);
+    expect(ws.focused).toBe(1);
+    expect(ws.rightShown).toBe(true);
+  });
+
   it('closes the other tabs and keeps a renamed tab name until the tab goes elsewhere (T-5, T-8)', () => {
     let ws = createWorkspace(['A:\\', 'B:\\', 'C:\\'], ['D:\\']);
     ws = reduce(ws, { type: 'renameTab', side: 0, index: 1, title: '  작업  ' });
