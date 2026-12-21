@@ -22,7 +22,7 @@ import { loadJson, saveJson, STORAGE, useSettings, useStored } from './app/setti
 import { parseFavorites, rebaseFavorites } from './core/favorites';
 import { isEmptyLegacy, mergeLegacy, parseLegacy021 } from './core/import021';
 import { parseMemos, remapMemos, setMemo as withMemo } from './core/memos';
-import { parseStash, rebaseStash } from './core/stash';
+import { parseStash, rebaseStash, type Stash } from './core/stash';
 import { confirmAction, errorText, setWindowTitle, showError, showInfo } from './app/platform';
 import { Sidebar } from './app/Sidebar';
 import { useTheme } from './app/theme';
@@ -190,14 +190,20 @@ function ExplorerApp({ start }: { start: Start }) {
 
   const [memos, setMemos] = useStored(STORAGE.memos, parseMemos);
   const [favorites, setFavoritesState] = useStored(STORAGE.favorites, parseFavorites);
-  const [stash, setStash] = useStored(STORAGE.stash, parseStash);
+  const [stash1, setStash1] = useStored(STORAGE.stash, parseStash);
+  const [stash2, setStash2] = useStored(STORAGE.stash2, parseStash);
+  const stashes = useMemo(() => [stash1, stash2], [stash1, stash2]);
+  const setStash = useCallback(
+    (box: number, change: (list: Stash) => Stash) => (box === 0 ? setStash1 : setStash2)(change),
+    [setStash1, setStash2],
+  );
   const setMemo = useCallback((path: string, text: string) => setMemos((m) => withMemo(m, path, text)), [setMemos]);
   const pathMoved = useCallback(
     (from: string, to: string, copy = false) => {
       setMemos((m) => remapMemos(m, from, to, copy));
       if (!copy) {
         setFavoritesState((f) => rebaseFavorites(f, from, to));
-        setStash((s) => rebaseStash(s, from, to));
+        for (const box of [0, 1]) setStash(box, (s) => rebaseStash(s, from, to));
       }
     },
     [setMemos, setFavoritesState, setStash],
@@ -367,7 +373,7 @@ function ExplorerApp({ start }: { start: Start }) {
       setMemo,
       favorites,
       setFavorites: setFavoritesState,
-      stash,
+      stashes,
       setStash,
       pathMoved,
       showDirs,
@@ -388,7 +394,7 @@ function ExplorerApp({ start }: { start: Start }) {
       setMemo,
       favorites,
       setFavoritesState,
-      stash,
+      stashes,
       setStash,
       pathMoved,
       showDirs,

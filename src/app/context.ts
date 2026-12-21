@@ -39,9 +39,9 @@ export interface Explorer {
   /** The user's favorite folders (PRD S-2). */
   favorites: Favorites;
   setFavorites: (change: (list: Favorites) => Favorites) => void;
-  /** Tabs put away in the sidebar, newest first (PRD S-4). */
-  stash: Stash;
-  setStash: (change: (list: Stash) => Stash) => void;
+  /** The sidebar's stash boxes (`STASH_PLACES` order), each newest first (PRD S-4). */
+  stashes: readonly Stash[];
+  setStash: (box: number, change: (list: Stash) => Stash) => void;
   /** An item went from `from` to `to` (renamed, moved, or copied): its notes, favorites and stored tabs follow. */
   pathMoved: (from: string, to: string, copy?: boolean) => void;
   /** The folders a panel's list shows (its folder and the unfolded ones), to watch them (PRD F-14). */

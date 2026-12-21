@@ -239,7 +239,8 @@ test('dragging a tab reorders it or moves it to the other panel (T-3)', async ({
 test('tabs go to the stash and back, and onto the favorites, by dragging (S-4)', async ({ page }) => {
   const tabs = (side: 0 | 1) => panel(page, side).getByRole('tab');
   const stashBox = page.locator('.side-section[data-drop-place="stash"]');
-  const stashed = page.getByRole('list', { name: '임시 보관' }).getByRole('button');
+  const stashed = page.getByRole('list', { name: '임시 보관 1', exact: true }).getByRole('button');
+  const stashed2 = page.getByRole('list', { name: '임시 보관 2', exact: true }).getByRole('button');
   const favs = page.getByRole('list', { name: '즐겨찾기' }).getByRole('button');
   await list(page, 0).focus();
   await page.keyboard.press('Control+t');
@@ -263,11 +264,18 @@ test('tabs go to the stash and back, and onto the favorites, by dragging (S-4)',
   await expect(stashed).toHaveCount(0);
   // The tab menu puts a tab away too, and a click takes it out into the focused panel.
   await tabs(1).first().click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '임시 보관 (탭 닫기)' }).click();
+  await page.getByRole('menuitem', { name: '임시 보관 1에 넣기 (탭 닫기)' }).click();
   await expect(tabs(1)).toHaveCount(1);
-  await stashed.first().click();
-  await expect(tabs(1)).toHaveCount(2);
+  // A stored tab dragged onto the second box moves there, and is kept there after a restart.
+  await dragWithMouse(page, stashed.first(), page.locator('.side-section[data-drop-place="stash2"]'));
   await expect(stashed).toHaveCount(0);
+  await expect(stashed2).toHaveText([/Users/]);
+  await page.reload();
+  await expect(stashed2).toHaveText([/Users/]);
+  // The click opens it in the focused panel (the left one after the restart).
+  await stashed2.first().click();
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  await expect(stashed2).toHaveCount(0);
 });
 
 test('columns resize, fit on header double-click, move, and are kept (F-13)', async ({ page }) => {

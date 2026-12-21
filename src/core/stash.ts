@@ -10,6 +10,11 @@ export interface StashItem {
 /** Tabs put away from the tab bars, newest first (PRD S-4). */
 export type Stash = readonly StashItem[];
 
+/** The sidebar has two stash boxes (PRD S-4); each is kept on its own under its place name. */
+export const STASH_PLACES = ['stash', 'stash2'] as const;
+export type StashPlace = (typeof STASH_PLACES)[number];
+export const stashName = (box: number) => `임시 보관 ${box + 1}`;
+
 /** Puts a tab away; the same folder stored before moves to the top with the new name. */
 export function addToStash(list: Stash, path: string, title?: string): Stash {
   const item: StashItem = { path: normalizePath(path) };

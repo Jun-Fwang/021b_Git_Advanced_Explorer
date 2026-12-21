@@ -35,6 +35,7 @@ export const STORAGE = {
   favorites: 'advexp.favorites',
   /** Tabs put away in the sidebar (PRD S-4). */
   stash: 'advexp.stash',
+  stash2: 'advexp.stash2',
   memos: 'advexp.memos',
   /** Set once 021's settings were offered on the first run (PRD U-4). */
   imported021: 'advexp.imported021',

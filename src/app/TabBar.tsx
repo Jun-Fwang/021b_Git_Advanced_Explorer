@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { addFavorite } from '../core/favorites';
 import { baseName } from '../core/fs';
-import { addToStash } from '../core/stash';
+import { addToStash, STASH_PLACES, stashName } from '../core/stash';
 import { currentPath, tabTitle, type PanelState, type Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { useExplorer } from './context';
@@ -74,14 +74,14 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
                   { label: '탭 이름 바꾸기', onClick: () => setNaming(tab.id) },
                   { label: '즐겨찾기에 추가', onClick: () => setFavorites((f) => addFavorite(f, path)) },
                   'separator',
-                  {
-                    label: '임시 보관 (탭 닫기)',
+                  ...STASH_PLACES.map((_, box) => ({
+                    label: `${stashName(box)}에 넣기 (탭 닫기)`,
                     disabled: panel.tabs.length <= 1,
                     onClick: () => {
-                      setStash((s) => addToStash(s, path, tab.title));
+                      setStash(box, (s) => addToStash(s, path, tab.title));
                       dispatch({ type: 'closeTab', side, index });
                     },
-                  },
+                  })),
                   {
                     label: '탭 닫기',
                     shortcut: 'Ctrl+W',

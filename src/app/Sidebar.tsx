@@ -1,7 +1,7 @@
-import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { Fragment, useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { addFavorite, moveFavorite, removeFavorite } from '../core/favorites';
 import { baseName, joinPath, samePath, type Drive } from '../core/fs';
-import { addToStash, removeFromStash, type StashItem } from '../core/stash';
+import { addToStash, removeFromStash, STASH_PLACES, stashName, type StashItem } from '../core/stash';
 import { activeTab, currentPath, type Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { FileIcon } from './FileIcon';
@@ -23,13 +23,14 @@ const DRIVE_ICON: Record<Drive['kind'], string> = { fixed: '💽', removable: '�
 const MOVE_THRESHOLD = 5;
 
 /**
- * Quick places, the user's favorites, the drives and the tabs put away (PRD S-1, S-2, S-4); a click
- * opens it in the focused panel. Favorites are dragged to reorder and have a menu (Explorer, copy
- * path, remove). A tab dragged onto the favorites is added there; onto the stash it is put away
- * (closed). A stored tab dragged onto a tab bar, or clicked, opens as a tab again and leaves the list.
+ * Quick places, the user's favorites, the drives and two boxes of tabs put away (PRD S-1, S-2, S-4);
+ * a click opens it in the focused panel. Favorites are dragged to reorder and have a menu (Explorer,
+ * copy path, remove). A tab dragged onto the favorites is added there; onto a stash box it is put
+ * away (closed). A stored tab dragged onto a tab bar, or clicked, opens as a tab again and leaves the
+ * box; dragged onto the other box it moves there.
  */
 export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
-  const { fs, workspace, dispatch, favorites, setFavorites, stash, setStash } = useExplorer();
+  const { fs, workspace, dispatch, favorites, setFavorites, stashes, setStash } = useExplorer();
   const drag = useDragState();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   /** A favorite being dragged and the gap it would go to. */
@@ -44,47 +45,66 @@ export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
 
   useEffect(
     () =>
-      onPlaceDropped((place, from, index) => {
-        const tab = workspace.panels[from].tabs[index];
+      onPlaceDropped((place, dragged) => {
+        const box = STASH_PLACES.indexOf(place as (typeof STASH_PLACES)[number]);
+        if (dragged.kind === 'stash') {
+          const stored = stashes[dragged.box]?.[dragged.index];
+          if (!stored || box < 0) return;
+          setStash(dragged.box, (s) => removeFromStash(s, dragged.index));
+          return setStash(box, (s) => addToStash(s, stored.path, stored.title));
+        }
+        const tab = workspace.panels[dragged.side].tabs[dragged.index];
         if (!tab) return;
         const path = currentPath(tab);
-        if (place === 'favorites') return setFavorites((f) => addFavorite(f, path));
-        setStash((s) => addToStash(s, path, tab.title));
+        if (box < 0) return setFavorites((f) => addFavorite(f, path));
+        setStash(box, (s) => addToStash(s, path, tab.title));
         // A panel keeps its last tab (it always shows a folder): that one is stored but stays open.
-        dispatch({ type: 'closeTab', side: from, index });
+        dispatch({ type: 'closeTab', side: dragged.side, index: dragged.index });
       }),
-    [workspace, dispatch, setFavorites, setStash],
+    [workspace, dispatch, setFavorites, stashes, setStash],
   );
 
   /** Opens a stored tab again (at the end of the focused panel unless dropped somewhere) and takes it out. */
-  const takeOut = (index: number, to: Side = side, at = workspace.panels[to].tabs.length) => {
-    const item = stash[index];
+  const takeOut = (box: number, index: number, to: Side = side, at = workspace.panels[to].tabs.length) => {
+    const item = stashes[box]?.[index];
     if (!item) return;
     dispatch({ type: 'openTab', side: to, index: at, path: item.path, title: item.title });
-    setStash((s) => removeFromStash(s, index));
+    setStash(box, (s) => removeFromStash(s, index));
     focusList(to);
   };
-  useEffect(() => onStashDropped((index, to, at) => takeOut(index, to, at)));
+  useEffect(() => onStashDropped((box, index, to, at) => takeOut(box, index, to, at)));
 
-  /** Marks the sections a dragged tab can go to, and the one under the mouse. */
-  const dropClass = (place: Place) =>
-    drag.item?.kind === 'tab' ? ` drop-ready${drag.over === `p:${place}` ? ' drop-on' : ''}` : '';
+  /** Marks the sections a dragged tab (or stored tab, for the other box) can go to, and the one under the mouse. */
+  const dropClass = (place: Place) => {
+    const it = drag.item;
+    const takes =
+      it?.kind === 'tab' || (it?.kind === 'stash' && place !== 'favorites' && place !== STASH_PLACES[it.box]);
+    return takes ? ` drop-ready${drag.over === `p:${place}` ? ' drop-on' : ''}` : '';
+  };
 
-  function openStashMenu(e: ReactMouseEvent, index: number, item: StashItem) {
+  function openStashMenu(e: ReactMouseEvent, box: number, index: number, item: StashItem) {
+    const other = 1 - box;
     e.preventDefault();
     setMenu({
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: '탭으로 열기', onClick: () => takeOut(index) },
+        { label: '탭으로 열기', onClick: () => takeOut(box, index) },
         {
           label: 'Windows 탐색기에서 열기',
           onClick: () => void fs.open(item.path).catch((err: unknown) => showError(errorText(err))),
         },
         { label: '경로 복사', shortcut: 'Ctrl+Shift+C', onClick: () => copyPath(item.path) },
         'separator',
-        { label: '임시 보관에서 제거', onClick: () => setStash((s) => removeFromStash(s, index)) },
-        { label: '임시 보관 모두 비우기', onClick: () => setStash(() => []) },
+        {
+          label: `${stashName(other)}(으)로 옮기기`,
+          onClick: () => {
+            setStash(box, (s) => removeFromStash(s, index));
+            setStash(other, (s) => addToStash(s, item.path, item.title));
+          },
+        },
+        { label: `${stashName(box)}에서 제거`, onClick: () => setStash(box, (s) => removeFromStash(s, index)) },
+        { label: `${stashName(box)} 모두 비우기`, onClick: () => setStash(box, () => []) },
       ],
     });
   }
@@ -193,41 +213,49 @@ export function Sidebar({ home, drives }: { home: string; drives: Drive[] }) {
       <div className="side-section">
         <ul>{drives.map((d) => item(`${d.label} (${baseName(d.path)})`, d.path, DRIVE_ICON[d.kind]))}</ul>
       </div>
-      <h2 className={dropClass('stash').trim() || undefined} data-drop-place="stash">
-        🗂️ 임시 보관
-      </h2>
-      <div className={`side-section${dropClass('stash')}`} data-drop-place="stash">
-        {stash.length ? (
-          <ul aria-label="임시 보관">
-            {stash.map((s, i) => {
-              const label = s.title || baseName(s.path);
-              return (
-                <li key={s.path}>
-                  <button
-                    title={`${s.path}\n클릭하거나 탭 줄로 끌어 놓으면 탭으로 다시 엽니다`}
-                    onClick={() => takeOut(i)}
-                    onMouseDown={(e) => beginDrag(e, () => ({ kind: 'stash', index: i, label }))}
-                    onContextMenu={(e) => openStashMenu(e, i, s)}
-                    onKeyDown={(e) => {
-                      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
-                        e.preventDefault();
-                        copyPath(s.path);
-                      }
-                    }}
-                  >
-                    <span className="side-icon">
-                      <FileIcon path={s.path} isDir fallback="🗂️" />
-                    </span>
-                    {label}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="side-hint">탭을 여기로 끌어 놓으면 탭을 닫고 임시로 보관합니다.</p>
-        )}
-      </div>
+      {STASH_PLACES.map((place, box) => {
+        const stash = stashes[box];
+        const name = stashName(box);
+        return (
+          <Fragment key={place}>
+            <h2 className={dropClass(place).trim() || undefined} data-drop-place={place}>
+              🗂️ {name}
+            </h2>
+            <div className={`side-section${dropClass(place)}`} data-drop-place={place}>
+              {stash.length ? (
+                <ul aria-label={name}>
+                  {stash.map((s, i) => {
+                    const label = s.title || baseName(s.path);
+                    return (
+                      <li key={s.path}>
+                        <button
+                          title={`${s.path}\n클릭하거나 탭 줄로 끌어 놓으면 탭으로 다시 엽니다`}
+                          onClick={() => takeOut(box, i)}
+                          onMouseDown={(e) => beginDrag(e, () => ({ kind: 'stash', box, index: i, label }))}
+                          onContextMenu={(e) => openStashMenu(e, box, i, s)}
+                          onKeyDown={(e) => {
+                            if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
+                              e.preventDefault();
+                              copyPath(s.path);
+                            }
+                          }}
+                        >
+                          <span className="side-icon">
+                            <FileIcon path={s.path} isDir fallback="🗂️" />
+                          </span>
+                          {label}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="side-hint">탭을 여기로 끌어 놓으면 탭을 닫고 임시로 보관합니다.</p>
+              )}
+            </div>
+          </Fragment>
+        );
+      })}
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
     </nav>
   );

@@ -20,7 +20,7 @@
 - **클립보드**: Ctrl+C/X 로 표시한 경로와 방식. 앱 안에서만 쓴다 (Windows 클립보드와 주고받기는 3단계).
 - **새로 고침 신호** (`refreshKey`): 파일 작업 뒤, F5, 창이 다시 활성화될 때, 폴더 감시가 바뀜을 알릴 때 1씩 오르고, 모든 `FileList` 가 폴더를 다시 읽는다.
 - **폴더 감시** (F-14): 각 `FileList` 가 보여 주는 폴더(지금 폴더 + 펼친 폴더)를 `showDirs` 로 `App` 에 알리고, `App` 이 두 패널 것을 합쳐 `fs.watch` 한다. Rust `watch.rs` 는 `notify` 로 그 폴더들만(하위 폴더 전체는 아님) 지켜보다가, 바뀜이 0.3초 멈추면 바뀐 폴더들을 `fs-changed` 이벤트로 한 번에 보낸다. 이 앱의 복사·이동 중(`busyRef`)에는 무시한다 — 끝나면 어차피 새로 고친다.
-- **임시 보관** (S-4, `core/stash.ts`): 즐겨찾기처럼 `App` 이 갖고 localStorage(`advexp.stash`)에 저장한다. 탭을 왼쪽 구역(`data-drop-place="stash|favorites"`)에 놓는 것과 보관 항목을 탭 줄에 놓는 것은 `dragging.ts` 가 마우스로 처리하고 `Sidebar` 가 받는다. 다시 열 때는 작업 공간 동작 `openTab` 으로 놓은 자리에 탭을 넣는다.
+- **임시 보관** (S-4, `core/stash.ts`): 즐겨찾기처럼 `App` 이 갖고 localStorage(`advexp.stash`, `advexp.stash2`)에 구역마다 따로 저장한다 (구역 목록은 `STASH_PLACES`). 탭을 왼쪽 구역(`data-drop-place="stash|stash2|favorites"`)에 놓는 것, 보관 항목을 다른 구역에 놓는 것과 보관 항목을 탭 줄에 놓는 것은 `dragging.ts` 가 마우스로 처리하고 `Sidebar` 가 받는다. 다시 열 때는 작업 공간 동작 `openTab` 으로 놓은 자리에 탭을 넣는다.
 - **즐겨찾기·메모** (S-2, F-10): `App` 이 갖고 localStorage 에 저장한다. 메모는 소문자 경로 → 글. 이름 바꾸기·이동·복사·실행 취소 뒤 `pathMoved(from, to, copy)` 가 메모(폴더면 안쪽까지)와 즐겨찾기(이동만)를 새 경로로 옮긴다.
 - **실행 취소** (F-9, `core/undo.ts`): `App` 의 단계 목록(최대 50). 이름 바꾸기는 원래 이름으로, 이동은 원래 폴더로 되돌려 옮기고(겹쳐 " (2)" 가 붙으면 원래 이름으로), 복사·압축·압축 풀기는 묻고 만든 것을 휴지통으로 보낸다 (영구 삭제 없음).
 - **021 설정 가져오기** (U-4): 처음 실행 때 한 번(`advexp.imported021`), Rust `read_021_settings` 가 `~\.Advance_Explorer` 의 `favorites.json`·`tabs.json`·`file_memos.json` 을 글 그대로 읽어 오고, `core/import021.ts` 가 021 형식을 풀어 합친다. 021 파일은 바꾸지 않는다.
