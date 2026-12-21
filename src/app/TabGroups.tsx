@@ -184,13 +184,16 @@ export function TabGroups() {
               <span className="group-count">({groupTabCount(group)})</span>
             </h2>
             {!group.collapsed && (
-              <div className={`side-section${drop}`} data-drop-place={live ? undefined : place}>
+              <div
+                className={`side-section group-body${live ? ' current' : ''}${drop}`}
+                data-drop-place={live ? undefined : place}
+              >
                 {panels ? (
                   ([0, 1] as const).map((from) =>
                     panels[from].tabs.length && (from === 0 || group.state?.rightShown) ? (
                       <ul key={from} aria-label={`${name} ${SIDE_NAME[from]}`} className="group-side">
                         <li className="group-side-name" aria-hidden>
-                          {SIDE_NAME[from]}
+                          {from === 0 ? '◧' : '◨'} {SIDE_NAME[from]} 패널
                         </li>
                         {panels[from].tabs.map((item, i) => {
                           const label = item.title || baseName(item.path);

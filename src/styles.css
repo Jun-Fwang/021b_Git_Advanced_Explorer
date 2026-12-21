@@ -242,10 +242,38 @@ button {
   text-overflow: ellipsis;
 }
 
+/* A group's folders hang under its title: indented, joined to it, with a guide line on the left. */
+.sidebar h2.group-title:has(+ .group-body) {
+  margin-bottom: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.side-section.group-body {
+  margin-left: 14px;
+  padding: 2px 3px 4px 4px;
+  border-top: none;
+  border-left: 3px solid var(--border);
+  border-radius: 0 0 4px 4px;
+}
+
+.side-section.group-body.current {
+  border-left-color: var(--accent);
+}
+
+.group-side + .group-side {
+  margin-top: 3px;
+}
+
 .group-side-name {
-  padding: 2px 8px 0;
+  padding: 3px 6px 1px;
   color: var(--fg-muted);
   font-size: 11px;
+}
+
+/* Folders sit one step further in than their side's caption. */
+.sidebar .group-side button {
+  padding-left: 16px;
 }
 
 .sidebar button.group-active {
