@@ -33,6 +33,32 @@ describe('workspace', () => {
     expect(ws.rightShown).toBe(true);
   });
 
+  it("opens a tab group in place of a panel's tabs and remembers it (S-5)", () => {
+    let ws = createWorkspace(['A:\\', 'B:\\'], ['D:\\'], 0, false);
+    expect(reduce(ws, { type: 'openGroup', side: 0, group: 1, tabs: [] })).toBe(ws);
+    ws = reduce(ws, { type: 'selectTab', side: 0, index: 1 });
+    ws = reduce(ws, {
+      type: 'openGroup',
+      side: 1,
+      group: 2,
+      tabs: [{ path: 'X:\\', title: ' 일 ' }, { path: 'Y:\\' }],
+    });
+    expect(paths(ws, 1)).toEqual(['X:\\', 'Y:\\']);
+    expect(ws.panels[1]).toMatchObject({ active: 0, group: 2 });
+    expect(ws.panels[1].tabs[0].title).toBe('일');
+    expect(ws.focused).toBe(1);
+    expect(ws.rightShown).toBe(true);
+    // Other changes keep the group; it is saved between runs.
+    ws = reduce(ws, { type: 'newTab', side: 1, path: 'Z:\\' });
+    ws = reduce(ws, { type: 'closeOtherTabs', side: 1, index: 2 });
+    expect(ws.panels[1].group).toBe(2);
+    expect(fromSaved(JSON.parse(JSON.stringify(toSaved(ws))), start).panels[1].group).toBe(2);
+    expect(reduce(ws, { type: 'setGroup', side: 0, group: 1 }).panels[0].group).toBe(1);
+    ws = reduce(ws, { type: 'setGroup', side: 1, group: undefined });
+    expect(ws.panels[1].group).toBeUndefined();
+    expect(toSaved(ws).panels[1]).not.toHaveProperty('group');
+  });
+
   it('closes the other tabs and keeps a renamed tab name until the tab goes elsewhere (T-5, T-8)', () => {
     let ws = createWorkspace(['A:\\', 'B:\\', 'C:\\'], ['D:\\']);
     ws = reduce(ws, { type: 'renameTab', side: 0, index: 1, title: '  작업  ' });

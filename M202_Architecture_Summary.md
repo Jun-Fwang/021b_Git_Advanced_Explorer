@@ -19,7 +19,7 @@ src/core/              화면 없는 로직 (테스트 있음)
  ├─ undo.ts            실행 취소 단계 (F-9)
  ├─ memos.ts           메모, 이름 바꾸기·이동 때 따라가기 (F-10)
  ├─ favorites.ts       즐겨찾기 (S-2)
- ├─ stash.ts           임시 보관한 탭, 구역 두 개 (S-4)
+ ├─ tabGroups.ts       탭 그룹 3개 (S-5)
  ├─ import021.ts       021 설정 파일 읽기·합치기 (U-4)
  └─ fs/                FileSystem 인터페이스, tauriFs(Rust 명령), memoryFs(데모 디스크), 경로 함수
 src-tauri/src/

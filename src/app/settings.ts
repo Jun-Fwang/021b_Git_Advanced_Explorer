@@ -33,7 +33,9 @@ export const STORAGE = {
   settings: 'advexp.settings',
   workspace: 'advexp.workspace',
   favorites: 'advexp.favorites',
-  /** Tabs put away in the sidebar (PRD S-4). */
+  /** The sidebar's tab groups (PRD S-5). */
+  tabGroups: 'advexp.tabGroups',
+  /** Stash lists of v0.1.5–0.1.6, read once into the first tab groups. */
   stash: 'advexp.stash',
   stash2: 'advexp.stash2',
   memos: 'advexp.memos',

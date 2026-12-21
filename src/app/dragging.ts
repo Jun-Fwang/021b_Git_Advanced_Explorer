@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { isDesktop } from '../core/fs';
-import { STASH_PLACES, type StashPlace } from '../core/stash';
+import { placeGroup } from '../core/tabGroups';
 import type { Side } from '../core/workspace';
 
 /**
@@ -14,18 +14,17 @@ import type { Side } from '../core/workspace';
  *
  * Drop targets are marked in the page: `data-drop-folder="<path>"` inside a
  * `.file-list[data-side]`, `data-drop-tab="<index>"` inside a `.tab-bar[data-side]`, and
- * `data-drop-place="stash|stash2|favorites"` on a sidebar section, which takes a dragged tab; a
- * stored tab can go to the other stash box (PRD S-4).
+ * `data-drop-place="group0|group1|group2|favorites"` on a sidebar section, which takes a dragged
+ * tab; a tab from a group can go to another group (PRD S-4, S-5).
  */
 
-/** A sidebar section a tab can be dropped on: put away in a stash box, or added as a favorite. */
-export type Place = StashPlace | 'favorites';
-const PLACES: readonly string[] = [...STASH_PLACES, 'favorites'];
+/** A sidebar section a tab can be dropped on: a tab group (`group<N>`) or the favorites. */
+export type Place = string;
 
 export type DragItem =
   | { kind: 'files'; paths: string[] }
   | { kind: 'tab'; side: Side; index: number }
-  | { kind: 'stash'; box: number; index: number; label: string };
+  | { kind: 'group'; box: number; index: number; label: string };
 
 export interface DragState {
   item: DragItem | { kind: 'outside' } | null;
@@ -41,8 +40,8 @@ export type DropMode = 'move' | 'copy' | 'outside';
 type FilesDrop = (dest: string, paths: string[], mode: DropMode) => void;
 type TabDrop = (from: Side, index: number, to: Side, toIndex: number) => void;
 /** A tab, or a stored tab, dropped on a sidebar section. */
-type PlaceDrop = (place: Place, item: Extract<DragItem, { kind: 'tab' | 'stash' }>) => void;
-type StashDrop = (box: number, stashIndex: number, to: Side, toIndex: number) => void;
+type PlaceDrop = (place: Place, item: Extract<DragItem, { kind: 'tab' | 'group' }>) => void;
+type GroupDrop = (box: number, index: number, to: Side, toIndex: number) => void;
 
 /** Moving less than this from the press is still a click. */
 const THRESHOLD = 5;
@@ -52,7 +51,7 @@ const listeners = new Set<() => void>();
 const filesDrop = new Map<Side, FilesDrop>();
 let tabDrop: TabDrop | null = null;
 let placeDrop: PlaceDrop | null = null;
-let stashDrop: StashDrop | null = null;
+let groupDrop: GroupDrop | null = null;
 
 function set(next: Partial<DragState>) {
   state = { ...state, ...next };
@@ -92,11 +91,11 @@ export function onPlaceDropped(handler: PlaceDrop): () => void {
   };
 }
 
-/** A stored tab dropped on a tab bar (PRD S-4). */
-export function onStashDropped(handler: StashDrop): () => void {
-  stashDrop = handler;
+/** A tab from a group dropped on a tab bar (PRD S-5). */
+export function onGroupItemDropped(handler: GroupDrop): () => void {
+  groupDrop = handler;
   return () => {
-    if (stashDrop === handler) stashDrop = null;
+    if (groupDrop === handler) groupDrop = null;
   };
 }
 
@@ -108,13 +107,14 @@ type Target =
 function targetAt(x: number, y: number, item: DragState['item']): Target | null {
   const el = document.elementFromPoint(x, y);
   if (!(el instanceof Element) || !item) return null;
-  if (item.kind === 'tab' || item.kind === 'stash') {
+  if (item.kind === 'tab' || item.kind === 'group') {
     const place = el.closest<HTMLElement>('[data-drop-place]')?.dataset.dropPlace;
-    // A stored tab only moves to the other stash box.
-    const takes = item.kind === 'tab' ? PLACES : STASH_PLACES.filter((_, box) => box !== item.box);
-    if (place && takes.includes(place)) return { kind: 'place', place: place as Place };
+    // A tab goes to any group or the favorites; a tab from a group only moves to another group.
+    const box = placeGroup(place);
+    const takes = item.kind === 'tab' ? box >= 0 || place === 'favorites' : box >= 0 && box !== item.box;
+    if (place && takes) return { kind: 'place', place };
   }
-  if (item.kind === 'tab' || item.kind === 'stash') {
+  if (item.kind === 'tab' || item.kind === 'group') {
     const tab = el.closest<HTMLElement>('[data-drop-tab]');
     const bar = tab?.closest<HTMLElement>('.tab-bar[data-side]');
     return tab && bar
@@ -197,10 +197,10 @@ export function beginDrag(press: { clientX: number; clientY: number; button: num
       filesDrop.get(target.side)?.(target.path, done.paths, e.ctrlKey ? 'copy' : 'move');
     } else if (done.kind === 'tab' && target?.kind === 'tab') {
       tabDrop?.(done.side, done.index, target.side, target.index);
-    } else if ((done.kind === 'tab' || done.kind === 'stash') && target?.kind === 'place') {
+    } else if ((done.kind === 'tab' || done.kind === 'group') && target?.kind === 'place') {
       placeDrop?.(target.place, done);
-    } else if (done.kind === 'stash' && target?.kind === 'tab') {
-      stashDrop?.(done.box, done.index, target.side, target.index);
+    } else if (done.kind === 'group' && target?.kind === 'tab') {
+      groupDrop?.(done.box, done.index, target.side, target.index);
     }
   };
   const key = (e: KeyboardEvent) => {

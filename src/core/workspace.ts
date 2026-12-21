@@ -17,6 +17,8 @@ export interface TabState {
 export interface PanelState {
   tabs: TabState[];
   active: number;
+  /** The tab group this panel opened last (PRD S-5): its tabs are saved there when another is opened. */
+  group?: number;
 }
 
 export type Side = 0 | 1;
@@ -60,8 +62,12 @@ export type Action =
   | { type: 'back'; side: Side }
   | { type: 'forward'; side: Side }
   | { type: 'newTab'; side: Side; path: string }
-  /** Opens a tab at `index` of a panel (a stored tab taken back out, PRD S-4). */
+  /** Opens a tab at `index` of a panel (a tab from a group, PRD S-5). */
   | { type: 'openTab'; side: Side; index: number; path: string; title?: string }
+  /** The panel's tabs become a group's tabs, and the panel remembers that group (PRD S-5). */
+  | { type: 'openGroup'; side: Side; group: number; tabs: { path: string; title?: string }[] }
+  /** The panel's tabs were saved into `group` (or it forgets its group: `undefined`). */
+  | { type: 'setGroup'; side: Side; group: number | undefined }
   | { type: 'closeTab'; side: Side; index: number }
   | { type: 'closeOtherTabs'; side: Side; index: number }
   | { type: 'renameTab'; side: Side; index: number; title: string }
@@ -82,7 +88,8 @@ export function rebasePath(path: string, from: string, to: string): string {
 
 function withPanel(ws: Workspace, side: Side, change: (panel: PanelState) => PanelState): Workspace {
   const panels: [PanelState, PanelState] = [...ws.panels];
-  panels[side] = change(panels[side]);
+  // Changes that rebuild a panel keep what they do not name (the panel's group).
+  panels[side] = { ...panels[side], ...change(panels[side]) };
   return { ...ws, panels };
 }
 
@@ -123,6 +130,22 @@ export function reduce(ws: Workspace, action: Action): Workspace {
       });
       return { ...next, rightShown: next.rightShown || action.side === 1 };
     }
+    case 'openGroup': {
+      if (!action.tabs.length) return ws;
+      const tabs = action.tabs.map(({ path, title }) => {
+        const tab = newTab(path);
+        if (title?.trim()) tab.title = title.trim();
+        return tab;
+      });
+      const next = withPanel({ ...ws, focused: action.side }, action.side, () => ({
+        tabs,
+        active: 0,
+        group: action.group,
+      }));
+      return { ...next, rightShown: next.rightShown || action.side === 1 };
+    }
+    case 'setGroup':
+      return withPanel(ws, action.side, (panel) => ({ ...panel, group: action.group }));
     case 'closeTab':
       return withPanel(ws, action.side, (panel) => {
         // The last tab of a panel stays: a panel always shows a folder.
@@ -216,7 +239,7 @@ export function reduce(ws: Workspace, action: Action): Workspace {
 
 /** What is saved between runs: the open folders of each panel, not their histories. */
 export interface SavedWorkspace {
-  panels: { paths: string[]; active: number; titles?: (string | null)[] }[];
+  panels: { paths: string[]; active: number; titles?: (string | null)[]; group?: number }[];
   focused: Side;
   rightShown: boolean;
 }
@@ -227,6 +250,7 @@ export function toSaved(ws: Workspace): SavedWorkspace {
       paths: p.tabs.map(currentPath),
       active: p.active,
       ...(p.tabs.some((t) => t.title) ? { titles: p.tabs.map((t) => t.title ?? null) } : {}),
+      ...(p.group !== undefined ? { group: p.group } : {}),
     })),
     focused: ws.focused,
     rightShown: ws.rightShown,
@@ -248,7 +272,8 @@ export function fromSaved(saved: unknown, fallback: Workspace): Workspace {
       const title = titles[j];
       return typeof title === 'string' && title.trim() ? { ...tab, title: title.trim() } : tab;
     });
-    return { tabs, active };
+    const group = Number.isInteger(p.group) && (p.group as number) >= 0 ? { group: p.group } : {};
+    return { tabs, active, ...group };
   }) as [PanelState, PanelState];
   const rightShown = s.rightShown !== false;
   const focused: Side = s.focused === 1 && rightShown ? 1 : 0;
