@@ -39,7 +39,7 @@ export interface Explorer {
   /** The user's favorite folders (PRD S-2). */
   favorites: Favorites;
   setFavorites: (change: (list: Favorites) => Favorites) => void;
-  /** The sidebar's three tab groups (PRD S-5). */
+  /** The sidebar's three tab groups (PRD S-6). */
   groups: TabGroups;
   setGroups: (change: (groups: TabGroups) => TabGroups) => void;
   /** An item went from `from` to `to` (renamed, moved, or copied): its notes, favorites and stored tabs follow. */

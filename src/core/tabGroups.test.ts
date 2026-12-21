@@ -1,60 +1,101 @@
 import { describe, expect, it } from 'vitest';
 import {
   addToGroup,
+  firstEmptyGroup,
   groupName,
-  moveToGroup,
+  groupTabCount,
   parseGroups,
   rebaseGroups,
   removeFromGroup,
   renameGroup,
   setCollapsed,
-  setGroupItems,
+  setGroupState,
+  snapshot,
+  type GroupState,
 } from './tabGroups';
+import { createWorkspace, reduce } from './workspace';
 
 const empty = parseGroups(null);
+const state = (left: string[], right: string[] = [], active = 0): GroupState => ({
+  panels: [
+    { tabs: left.map((path) => ({ path })), active },
+    { tabs: right.map((path) => ({ path })), active: 0 },
+  ],
+  rightShown: true,
+});
 
-describe('tab groups (S-5)', () => {
-  it('starts with three unnamed groups and names them', () => {
+describe('tab groups (S-6)', () => {
+  it('starts with three empty unnamed groups and names them', () => {
     expect(empty).toHaveLength(3);
+    expect(empty.every((g) => g.state === null)).toBe(true);
     expect(groupName(empty, 1)).toBe('그룹 2');
-    const g = renameGroup(empty, 1, '  A 업무 ');
-    expect(groupName(g, 1)).toBe('A 업무');
+    const g = renameGroup(empty, 1, '  알렉산드리아 ');
+    expect(groupName(g, 1)).toBe('알렉산드리아');
     expect(groupName(renameGroup(g, 1, ' '), 1)).toBe('그룹 2');
-  });
-
-  it('adds at the end, keeps one entry per folder, removes, moves and saves a whole panel', () => {
-    let g = addToGroup(empty, 0, 'C:\\a');
-    g = addToGroup(g, 0, 'D:\\b', ' 일 ');
-    g = addToGroup(g, 0, 'c:\\A\\', '새 이름');
-    expect(g[0].items).toEqual([
-      { path: 'C:\\A', title: '새 이름' },
-      { path: 'D:\\b', title: '일' },
-    ]);
-    expect(removeFromGroup(g, 0, 0)[0].items).toEqual([{ path: 'D:\\b', title: '일' }]);
-    const moved = moveToGroup(g, 0, 1, 2);
-    expect(moved[0].items.map((x) => x.path)).toEqual(['C:\\A']);
-    expect(moved[2].items).toEqual([{ path: 'D:\\b', title: '일' }]);
-    expect(moveToGroup(g, 0, 0, 0)).toBe(g);
-    const saved = setGroupItems(g, 1, [{ path: 'E:\\' }, { path: 'e:\\', title: 'x' }, { path: 'F:\\', title: ' ' }]);
-    expect(saved[1].items).toEqual([{ path: 'E:\\' }, { path: 'F:\\' }]);
     expect(setCollapsed(g, 2, true)[2].collapsed).toBe(true);
   });
 
-  it('follows a renamed folder', () => {
-    const g = setGroupItems(empty, 2, [{ path: 'C:\\a\\b' }, { path: 'C:\\ab' }]);
-    const next = rebaseGroups(g, 'C:\\a', 'C:\\z');
-    expect(next[2].items).toEqual([{ path: 'C:\\z\\b' }, { path: 'C:\\ab' }]);
-    expect(next[0]).toBe(g[0]);
-    expect(rebaseGroups(g, 'D:\\x', 'D:\\y')).toBe(g);
+  it('keeps both panels of the window, and the same groups when nothing changed', () => {
+    let ws = createWorkspace(['C:\\a', 'D:\\'], ['E:\\']);
+    ws = reduce(ws, { type: 'renameTab', side: 0, index: 1, title: '자료' });
+    ws = reduce(ws, { type: 'selectTab', side: 0, index: 1 });
+    const s = snapshot(ws);
+    expect(s).toEqual({
+      panels: [
+        { tabs: [{ path: 'C:\\a' }, { path: 'D:\\', title: '자료' }], active: 1 },
+        { tabs: [{ path: 'E:\\' }], active: 0 },
+      ],
+      rightShown: true,
+    });
+    const g = setGroupState(empty, 0, s);
+    expect(groupTabCount(g[0])).toBe(3);
+    expect(setGroupState(g, 0, snapshot(ws))).toBe(g);
+    expect(firstEmptyGroup(g)).toBe(1);
+    expect(firstEmptyGroup(g.map((x) => ({ ...x, state: s })))).toBe(0);
   });
 
-  it('reads what was saved, and brings the old stash lists into the first groups', () => {
-    const g = parseGroups([{ name: 'A', items: [{ path: 'C:\\a' }, { path: 'c:\\a' }, 3, {}], collapsed: true }, 'x']);
-    expect(g[0]).toEqual({ name: 'A', items: [{ path: 'C:\\a' }], collapsed: true });
-    expect(g[1]).toEqual({ name: '', items: [], collapsed: false });
-    const old = parseGroups(undefined, [[{ path: 'C:\\s', title: '보관' }], [{ path: 'D:\\t' }]]);
-    expect(old.map((x) => x.items)).toEqual([[{ path: 'C:\\s', title: '보관' }], [{ path: 'D:\\t' }], []]);
-    // Once groups are saved, the old lists are not read again.
-    expect(parseGroups([], [[{ path: 'C:\\s' }]])[0].items).toEqual([]);
+  it('adds a tab to one side, removes tabs, and follows a renamed folder', () => {
+    let g = addToGroup(empty, 1, 1, 'C:\\a', ' 일 ');
+    expect(g[1].state).toEqual({
+      panels: [
+        { tabs: [], active: 0 },
+        { tabs: [{ path: 'C:\\a', title: '일' }], active: 0 },
+      ],
+      rightShown: true,
+    });
+    expect(addToGroup(g, 1, 1, 'c:\\A\\')).toBe(g);
+    g = setGroupState(g, 0, state(['C:\\a\\b', 'D:\\', 'E:\\'], [], 2));
+    const removed = removeFromGroup(g, 0, 0, 0);
+    expect(removed[0].state?.panels[0]).toEqual({ tabs: [{ path: 'D:\\' }, { path: 'E:\\' }], active: 1 });
+    expect(removeFromGroup(g, 1, 1, 0)[1].state).toBeNull();
+    const moved = rebaseGroups(g, 'C:\\a', 'C:\\z');
+    expect(moved[0].state?.panels[0].tabs[0].path).toBe('C:\\z\\b');
+    expect(moved[1].state?.panels[1].tabs[0].path).toBe('C:\\z');
+    expect(rebaseGroups(g, 'Q:\\x', 'Q:\\y')).toBe(g);
+  });
+
+  it('reads what was saved, and brings older versions in as the left panel', () => {
+    const g = parseGroups([
+      { name: 'A', state: { panels: [{ tabs: [{ path: 'C:\\a' }, 3], active: 9 }, {}], rightShown: false } },
+      { name: 'B', items: [{ path: 'D:\\b', title: '옛' }], collapsed: true },
+      { state: { panels: [{ tabs: [] }, { tabs: [] }] } },
+    ]);
+    expect(g[0]).toEqual({
+      name: 'A',
+      state: {
+        panels: [
+          { tabs: [{ path: 'C:\\a' }], active: 0 },
+          { tabs: [], active: 0 },
+        ],
+        rightShown: false,
+      },
+      collapsed: false,
+    });
+    expect(g[1].state?.panels[0].tabs).toEqual([{ path: 'D:\\b', title: '옛' }]);
+    expect(g[1].collapsed).toBe(true);
+    expect(g[2].state).toBeNull();
+    const old = parseGroups(undefined, [[{ path: 'C:\\s' }], 'x']);
+    expect(old[0].state?.panels[0].tabs).toEqual([{ path: 'C:\\s' }]);
+    expect(old[1].state).toBeNull();
   });
 });

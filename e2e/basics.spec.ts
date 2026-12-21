@@ -236,67 +236,62 @@ test('dragging a tab reorders it or moves it to the other panel (T-3)', async ({
   await expect(tabs(1)).toHaveCount(2);
 });
 
-test('tab groups keep tab sets per task, switch a panel between them, and take dragged tabs (S-5)', async ({
-  page,
-}) => {
+test('tab groups keep both panels like workspaces and switch between them (S-6)', async ({ page }) => {
   const tabs = (side: 0 | 1) => panel(page, side).getByRole('tab');
-  const title = (box: number) => page.locator(`h2[data-drop-place="group${box}"]`);
-  const items = (name: string) => page.getByRole('list', { name, exact: true }).getByRole('button');
+  const title = (box: number) => page.locator('h2.group-title').nth(box);
+  const nameButton = (box: number) => title(box).locator('.group-name');
+  const folders = (name: string) => page.getByRole('list', { name, exact: true }).getByRole('button');
   const favs = page.getByRole('list', { name: '즐겨찾기' }).getByRole('button');
-  const mark = (side: 0 | 1) => panel(page, side).locator('.tab-group-mark');
-  await expect(title(0)).toContainText('그룹 1');
-  await expect(title(2)).toContainText('그룹 3');
-  // A group is renamed by double-clicking its name.
-  await title(0).getByText('그룹 1').dblclick();
-  await page.getByRole('textbox', { name: '그룹 이름' }).fill('A 업무');
+  // The window starts on group 1, which keeps what both panels show.
+  await expect(title(0)).toHaveClass(/current/);
+  await expect(folders('그룹 1 왼쪽')).toHaveText([/C:/]);
+  await expect(folders('그룹 1 오른쪽')).toHaveText([/D:/]);
+  await nameButton(0).dblclick();
+  await page.getByRole('textbox', { name: '그룹 이름' }).fill('알렉산드리아');
   await page.keyboard.press('Enter');
-  await expect(title(0)).toContainText('A 업무');
-  // A tab dropped on a group is added there and stays open.
   await list(page, 0).focus();
   await page.keyboard.press('Control+t');
   await row(page, 0, 'Users').dblclick();
-  await dragWithMouse(page, tabs(0).nth(1), title(0));
-  await expect(items('A 업무')).toHaveText([/Users/]);
-  await expect(title(0)).toContainText('(1)');
+  await expect(folders('알렉산드리아 왼쪽')).toHaveText([/C:/, /Users/]);
+  // An empty group starts from the tabs shown; group 1 keeps its own.
+  await nameButton(1).click();
+  await expect(title(1)).toHaveClass(/current/);
   await expect(tabs(0)).toHaveCount(2);
-  // A tab dropped on the favorites is added there.
+  await tabs(0).nth(1).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^탭 닫기/ }).click();
+  await row(page, 0, 'Windows').dblclick();
+  await expect(folders('그룹 2 왼쪽')).toHaveText([/Windows/]);
+  await expect(folders('알렉산드리아 왼쪽')).toHaveText([/C:/, /Users/]);
+  // Back to group 1: both panels come back as they were, with the same active tab; group 2 is kept.
+  await nameButton(0).click();
+  await expect(tabs(0)).toHaveText([/C:/, /Users/]);
+  await expect(tabs(0).nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs(1)).toHaveText([/D:/]);
+  await expect(folders('그룹 2 왼쪽')).toHaveText([/Windows/]);
+  // A folder under a group sends the current tab there (no new tab).
+  await folders('그룹 2 왼쪽').first().click();
+  await expect(tabs(0)).toHaveCount(2);
+  await expect(tabs(0).nth(1)).toHaveText(/Windows/);
+  await expect(folders('알렉산드리아 왼쪽')).toHaveText([/C:/, /Windows/]);
+  // Kept after a restart.
+  await page.reload();
+  await expect(title(0)).toHaveClass(/current/);
+  await expect(title(0)).toContainText('알렉산드리아');
+  await expect(folders('그룹 2 왼쪽')).toHaveText([/Windows/]);
+  // A tab dropped on another group is added to the same side there and stays open; on favorites it is added too.
+  await dragWithMouse(page, tabs(1).first(), title(2));
+  await expect(folders('그룹 3 오른쪽')).toHaveText([/D:/]);
+  await expect(tabs(1)).toHaveCount(1);
   await dragWithMouse(page, tabs(1).first(), page.getByRole('heading', { name: '⭐ 즐겨찾기' }));
   await expect(favs).toHaveText([/D:/]);
-  // The left panel's tabs are saved into group 2, which the panel is on from then.
-  await tabs(0).first().click();
-  await title(1).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '왼쪽 패널의 탭 모두 저장' }).click();
-  await expect(items('그룹 2')).toHaveText([/C:/, /Users/]);
-  await expect(mark(0)).toHaveText(/그룹 2/);
-  // Switching to group "A 업무" puts its tabs in the panel and saves the tabs it had into group 2.
-  await tabs(0).first().click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '탭 닫기' }).click();
-  await expect(tabs(0)).toHaveCount(1);
-  await page.keyboard.press('Control+t');
-  await expect(tabs(0)).toHaveCount(2);
-  await tabs(0).first().click();
-  await title(0).getByRole('button', { name: '모두 열기' }).click();
-  await expect(tabs(0)).toHaveText([/Users/]);
-  await expect(mark(0)).toHaveText(/A 업무/);
-  await expect(items('그룹 2')).toHaveText([/Users/]);
-  // Kept after a restart: names, tabs and the panel's group.
-  await page.reload();
-  await expect(items('A 업무')).toHaveText([/Users/]);
-  await expect(mark(0)).toHaveText(/A 업무/);
-  // A group's tab dropped on a tab bar opens there and stays in the group; on another group it moves.
-  await dragWithMouse(page, items('A 업무').first(), tabs(1).first());
-  await expect(tabs(1)).toHaveCount(2);
-  await expect(tabs(1).first()).toHaveText(/Users/);
-  await expect(items('A 업무')).toHaveCount(1);
-  await dragWithMouse(page, items('그룹 2').first(), title(2));
-  await expect(items('그룹 3')).toHaveText([/Users/]);
-  await expect(title(1)).toContainText('(0)');
+  // A group's folder dropped on a tab bar opens there as a new tab.
+  await dragWithMouse(page, folders('그룹 2 왼쪽').first(), tabs(1).first());
+  await expect(tabs(1)).toHaveText([/Windows/, /D:/]);
   // A group folds away, and stays folded.
   await title(2).getByRole('button', { name: '그룹 3 접기' }).click();
-  await expect(items('그룹 3')).toHaveCount(0);
+  await expect(folders('그룹 3 오른쪽')).toHaveCount(0);
   await page.reload();
   await expect(title(2).getByRole('button', { name: '그룹 3 펼치기' })).toBeVisible();
-  await expect(title(2)).toContainText('(1)');
 });
 
 test('columns resize, fit on header double-click, move, and are kept (F-13)', async ({ page }) => {

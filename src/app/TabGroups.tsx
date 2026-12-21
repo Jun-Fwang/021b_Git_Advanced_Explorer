@@ -5,12 +5,12 @@ import {
   addToGroup,
   groupName,
   groupPlace,
-  moveToGroup,
+  groupTabCount,
   placeGroup,
   removeFromGroup,
   renameGroup,
   setCollapsed,
-  setGroupItems,
+  setGroupState,
   type GroupItem,
 } from '../core/tabGroups';
 import { currentPath, type Side } from '../core/workspace';
@@ -20,12 +20,14 @@ import { focusList, useExplorer } from './context';
 import { beginDrag, onGroupItemDropped, onPlaceDropped, useDragState } from './dragging';
 import { errorText, showError } from './platform';
 
+const SIDE_NAME = ['왼쪽', '오른쪽'] as const;
+
 /**
- * The sidebar's three tab groups (PRD S-5), saved tab sets for separate tasks. A tab dropped on a
- * group is added (the tab stays open); a group's tab clicked or dropped on a tab bar opens there and
- * stays in the group; dropped on another group it moves. "모두 열기" puts a group's tabs in place of
- * the focused panel's, after saving those into the group that panel opened before. Also takes the
- * tabs dropped on the favorites section, which shares the same drop handler.
+ * The sidebar's three tab groups as workspaces (PRD S-6). Each keeps the tabs of both panels; the
+ * group the window is on follows the screen (App), and clicking another group's name shows what that
+ * one kept. Under each name are its folders: a click sends the focused panel's current tab there,
+ * a drag onto a tab bar opens it as a tab. A tab dropped on another group is added to the same side
+ * of it. Also takes the tabs dropped on the favorites section, which shares the drop handler.
  */
 export function TabGroups() {
   const { fs, workspace, dispatch, groups, setGroups, setFavorites } = useExplorer();
@@ -34,110 +36,98 @@ export function TabGroups() {
   /** The group whose name is being edited. */
   const [naming, setNaming] = useState<number | null>(null);
   const side = workspace.focused;
-  const sideName = side === 0 ? '왼쪽' : '오른쪽';
+  const current = workspace.group;
   const copyPath = (path: string) => void navigator.clipboard?.writeText(path);
-  const panelTabs = (s: Side): GroupItem[] =>
-    workspace.panels[s].tabs.map((t) => ({ path: currentPath(t), ...(t.title ? { title: t.title } : {}) }));
 
   useEffect(
     () =>
       onPlaceDropped((place, dragged) => {
-        const box = placeGroup(place);
-        if (dragged.kind === 'group') {
-          if (box >= 0) setGroups((g) => moveToGroup(g, dragged.box, dragged.index, box));
-          return;
-        }
         const tab = workspace.panels[dragged.side].tabs[dragged.index];
         if (!tab) return;
         const path = currentPath(tab);
+        const box = placeGroup(place);
         if (box < 0) setFavorites((f) => addFavorite(f, path));
-        else setGroups((g) => addToGroup(g, box, path, tab.title));
+        else if (box !== workspace.group) setGroups((g) => addToGroup(g, box, dragged.side, path, tab.title));
       }),
     [workspace, setFavorites, setGroups],
   );
 
-  /** Opens one of a group's tabs (at the end of the focused panel unless dropped somewhere); it stays in the group. */
-  const openItem = (box: number, index: number, to: Side = side, at = workspace.panels[to].tabs.length) => {
-    const item = groups[box]?.items[index];
-    if (!item) return;
-    dispatch({ type: 'openTab', side: to, index: at, path: item.path, title: item.title });
-    focusList(to);
-  };
-  useEffect(() => onGroupItemDropped(openItem));
+  useEffect(() =>
+    onGroupItemDropped((dragged, to, at) => {
+      const item = groups[dragged.box]?.state?.panels[dragged.side].tabs[dragged.index];
+      if (!item) return;
+      dispatch({ type: 'openTab', side: to, index: at, path: item.path, title: item.title });
+      focusList(to);
+    }),
+  );
 
-  /** Switches the focused panel to a group: its tabs are saved into the group it was on first. */
-  const openAll = (box: number) => {
-    const items = groups[box]?.items ?? [];
-    if (!items.length) return;
-    const prev = workspace.panels[side].group;
-    if (prev !== undefined && prev !== box) {
-      const tabs = panelTabs(side);
-      setGroups((g) => setGroupItems(g, prev, tabs));
-    }
-    dispatch({ type: 'openGroup', side, group: box, tabs: [...items] });
+  /** The window goes to another group: the one it is on already keeps what is shown. */
+  const switchTo = (box: number) => {
+    if (box === current) return;
+    dispatch({ type: 'switchGroup', group: box, state: groups[box]?.state ?? null });
+    focusList(groups[box]?.state?.rightShown === false ? 0 : side);
+  };
+
+  /** The focused panel's current tab goes to the folder (no new tab). */
+  const goTo = (path: string) => {
+    dispatch({ type: 'navigate', side, path });
     focusList(side);
   };
 
-  /** The group becomes the focused panel's tabs, and the panel is on that group from now on. */
-  const saveAll = (box: number) => {
-    const tabs = panelTabs(side);
-    setGroups((g) => setGroupItems(g, box, tabs));
-    dispatch({ type: 'setGroup', side, group: box });
-  };
-
-  /** Marks the groups a dragged tab (or a group's tab, for the other groups) can go to, and the one under the mouse. */
-  const dropClass = (box: number) => {
-    const it = drag.item;
-    const takes = it?.kind === 'tab' || (it?.kind === 'group' && it.box !== box);
-    return takes ? ` drop-ready${drag.over === `p:${groupPlace(box)}` ? ' drop-on' : ''}` : '';
-  };
+  /** Marks the groups a dragged tab can be added to (not the one the window is on), and the one under the mouse. */
+  const dropClass = (box: number) =>
+    drag.item?.kind === 'tab' && box !== current
+      ? ` drop-ready${drag.over === `p:${groupPlace(box)}` ? ' drop-on' : ''}`
+      : '';
 
   function openGroupMenu(e: ReactMouseEvent, box: number) {
     e.preventDefault();
-    const { items, collapsed } = groups[box];
+    const { collapsed } = groups[box];
     setMenu({
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: '모두 열기', disabled: !items.length, onClick: () => openAll(box) },
-        { label: `${sideName} 패널의 탭 모두 저장`, onClick: () => saveAll(box) },
-        'separator',
+        { label: '이 그룹으로 전환', disabled: box === current, onClick: () => switchTo(box) },
         { label: '이름 바꾸기', onClick: () => setNaming(box) },
         { label: collapsed ? '펼치기' : '접기', onClick: () => setGroups((g) => setCollapsed(g, box, !collapsed)) },
         'separator',
         {
-          label: '모두 비우기',
-          disabled: !items.length,
-          onClick: () => setGroups((g) => setGroupItems(g, box, [])),
+          label: '그룹 비우기',
+          disabled: box === current || !groups[box].state,
+          onClick: () => setGroups((g) => setGroupState(g, box, null)),
         },
       ],
     });
   }
 
-  function openItemMenu(e: ReactMouseEvent, box: number, index: number, item: GroupItem) {
+  function openItemMenu(e: ReactMouseEvent, box: number, from: Side, index: number, item: GroupItem) {
     e.preventDefault();
+    const live = box === current;
     setMenu({
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: '탭으로 열기', onClick: () => openItem(box, index) },
+        { label: '지금 탭에서 열기', onClick: () => goTo(item.path) },
+        {
+          label: '새 탭으로 열기',
+          onClick: () => {
+            dispatch({ type: 'newTab', side, path: item.path });
+            focusList(side);
+          },
+        },
         {
           label: 'Windows 탐색기에서 열기',
           onClick: () => void fs.open(item.path).catch((err: unknown) => showError(errorText(err))),
         },
         { label: '경로 복사', shortcut: 'Ctrl+Shift+C', onClick: () => copyPath(item.path) },
         'separator',
-        ...groups.flatMap((_, to): MenuItem[] =>
-          to === box
-            ? []
-            : [
-                {
-                  label: `'${groupName(groups, to)}'(으)로 옮기기`,
-                  onClick: () => setGroups((g) => moveToGroup(g, box, index, to)),
-                },
-              ],
-        ),
-        { label: '그룹에서 제거', onClick: () => setGroups((g) => removeFromGroup(g, box, index)) },
+        live
+          ? {
+              label: '탭 닫기',
+              disabled: workspace.panels[from].tabs.length <= 1,
+              onClick: () => dispatch({ type: 'closeTab', side: from, index }),
+            }
+          : { label: '그룹에서 제거', onClick: () => setGroups((g) => removeFromGroup(g, box, from, index)) },
       ],
     });
   }
@@ -148,13 +138,14 @@ export function TabGroups() {
         const name = groupName(groups, box);
         const place = groupPlace(box);
         const drop = dropClass(box);
+        const live = box === current;
+        const panels = group.state?.panels;
         return (
           <Fragment key={place}>
             <h2
-              className={`group-title${drop}`}
-              data-drop-place={place}
+              className={`group-title${live ? ' current' : ''}${drop}`}
+              data-drop-place={live ? undefined : place}
               onContextMenu={(e) => openGroupMenu(e, box)}
-              onDoubleClick={(e) => e.target === e.currentTarget && setNaming(box)}
             >
               <button
                 className="group-toggle"
@@ -166,60 +157,73 @@ export function TabGroups() {
               </button>
               {naming === box ? (
                 <GroupNameInput
-                  value={group.name || name}
+                  value={name}
                   onDone={(value) => {
                     setNaming(null);
                     if (value !== null) setGroups((g) => renameGroup(g, box, value === `그룹 ${box + 1}` ? '' : value));
                   }}
                 />
               ) : (
-                <span className="group-name" title="두 번 클릭해 이름 바꾸기" onDoubleClick={() => setNaming(box)}>
-                  🗂️ {name}
-                </span>
+                <button
+                  className="group-name"
+                  aria-current={live || undefined}
+                  title={
+                    live
+                      ? '지금 작업 중인 그룹입니다 (양쪽 패널의 탭이 여기에 저장됩니다). 두 번 클릭해 이름 바꾸기'
+                      : group.state
+                        ? '누르면 지금 탭을 저장하고 이 그룹의 양쪽 패널 탭으로 바꿉니다. 두 번 클릭해 이름 바꾸기'
+                        : '비어 있는 그룹: 누르면 지금 탭으로 이 그룹을 시작합니다. 두 번 클릭해 이름 바꾸기'
+                  }
+                  onClick={() => switchTo(box)}
+                  onDoubleClick={() => setNaming(box)}
+                >
+                  {live ? '▶ ' : '🗂️ '}
+                  {name}
+                </button>
               )}
-              <span className="group-count">({group.items.length})</span>
-              <button
-                className="group-open"
-                title={`'${name}' 탭을 ${sideName} 패널에 모두 엽니다 (지금 탭 대신)`}
-                disabled={!group.items.length}
-                onClick={() => openAll(box)}
-              >
-                모두 열기
-              </button>
+              <span className="group-count">({groupTabCount(group)})</span>
             </h2>
             {!group.collapsed && (
-              <div className={`side-section${drop}`} data-drop-place={place}>
-                {group.items.length ? (
-                  <ul aria-label={name}>
-                    {group.items.map((item, i) => {
-                      const label = item.title || baseName(item.path);
-                      return (
-                        <li key={item.path}>
-                          <button
-                            title={`${item.path}\n클릭하거나 탭 줄로 끌어 놓으면 탭으로 엽니다 (그룹에는 남습니다)`}
-                            onClick={() => openItem(box, i)}
-                            onMouseDown={(e) => beginDrag(e, () => ({ kind: 'group', box, index: i, label }))}
-                            onContextMenu={(e) => openItemMenu(e, box, i, item)}
-                            onKeyDown={(e) => {
-                              if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
-                                e.preventDefault();
-                                copyPath(item.path);
-                              }
-                            }}
-                          >
-                            <span className="side-icon">
-                              <FileIcon path={item.path} isDir fallback="🗂️" />
-                            </span>
-                            {label}
-                          </button>
+              <div className={`side-section${drop}`} data-drop-place={live ? undefined : place}>
+                {panels ? (
+                  ([0, 1] as const).map((from) =>
+                    panels[from].tabs.length && (from === 0 || group.state?.rightShown) ? (
+                      <ul key={from} aria-label={`${name} ${SIDE_NAME[from]}`} className="group-side">
+                        <li className="group-side-name" aria-hidden>
+                          {SIDE_NAME[from]}
                         </li>
-                      );
-                    })}
-                  </ul>
+                        {panels[from].tabs.map((item, i) => {
+                          const label = item.title || baseName(item.path);
+                          return (
+                            <li key={`${i}:${item.path}`}>
+                              <button
+                                className={i === panels[from].active ? 'group-active' : undefined}
+                                title={`${item.path}\n클릭: 지금 탭을 이 폴더로 · 탭 줄로 끌어 놓기: 새 탭`}
+                                onClick={() => goTo(item.path)}
+                                onMouseDown={(e) =>
+                                  beginDrag(e, () => ({ kind: 'group', box, side: from, index: i, label }))
+                                }
+                                onContextMenu={(e) => openItemMenu(e, box, from, i, item)}
+                                onKeyDown={(e) => {
+                                  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
+                                    e.preventDefault();
+                                    copyPath(item.path);
+                                  }
+                                }}
+                              >
+                                <span className="side-icon">
+                                  <FileIcon path={item.path} isDir fallback="📁" />
+                                </span>
+                                {label}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null,
+                  )
                 ) : (
-                  <p className="side-hint">
-                    탭을 여기로 끌어 놓거나, 오른쪽 클릭 → "패널의 탭 모두 저장"으로 담으세요.
-                  </p>
+                  <p className="side-hint">비어 있음. 이름을 누르면 지금 탭으로 이 그룹을 시작합니다.</p>
                 )}
               </div>
             )}

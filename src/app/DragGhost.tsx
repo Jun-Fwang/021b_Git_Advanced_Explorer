@@ -12,9 +12,8 @@ export function DragGhost() {
   let text: string;
   if (item.kind === 'tab') {
     text = box >= 0 ? `${groupName(groups, box)}에 추가` : over === 'p:favorites' ? '즐겨찾기에 추가' : '탭 옮기기';
-  } else if (item.kind === 'group') {
-    text = box >= 0 ? `${item.label} → ${groupName(groups, box)}` : `${item.label} 탭으로 열기`;
-  } else {
+  } else if (item.kind === 'group') text = `${item.label} 탭으로 열기`;
+  else {
     const what = item.paths.length === 1 ? baseName(item.paths[0]) : `${item.paths.length}개 항목`;
     text = `${what} ${copy ? '복사' : '이동'}`;
   }

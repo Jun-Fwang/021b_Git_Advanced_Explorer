@@ -22,7 +22,7 @@ import { loadJson, saveJson, STORAGE, useSettings, useStored } from './app/setti
 import { parseFavorites, rebaseFavorites } from './core/favorites';
 import { isEmptyLegacy, mergeLegacy, parseLegacy021 } from './core/import021';
 import { parseMemos, remapMemos, setMemo as withMemo } from './core/memos';
-import { parseGroups, rebaseGroups } from './core/tabGroups';
+import { firstEmptyGroup, parseGroups, rebaseGroups, setGroupState, snapshot } from './core/tabGroups';
 import { confirmAction, errorText, setWindowTitle, showError, showInfo } from './app/platform';
 import { Sidebar } from './app/Sidebar';
 import { useTheme } from './app/theme';
@@ -45,13 +45,19 @@ interface Start {
   workspace: Workspace;
 }
 
+const loadGroups = () => parseGroups(loadJson(STORAGE.tabGroups), [loadJson(STORAGE.stash), loadJson(STORAGE.stash2)]);
+
 /** Reads the drives and the saved tabs; the first start opens C:\ left and D:\ (or home) right. */
 async function loadStart(): Promise<Start> {
   const [home, drives] = await Promise.all([fileSystem.homeDir(), fileSystem.drives()]);
   const has = (d: string) => drives.some((x) => x.path.toUpperCase() === d);
   const left = has('C:\\') ? 'C:\\' : (drives[0]?.path ?? home);
   const right = has('D:\\') ? 'D:\\' : home;
-  const workspace = fromSaved(loadJson(STORAGE.workspace), createWorkspace([left], [right]));
+  // Coming from a version without workspace groups, the window starts on a group with nothing kept.
+  const groups = loadGroups();
+  const workspace = fromSaved(loadJson(STORAGE.workspace), createWorkspace([left], [right]), () =>
+    firstEmptyGroup(groups),
+  );
   return { home, drives, workspace };
 }
 
@@ -193,6 +199,8 @@ function ExplorerApp({ start }: { start: Start }) {
   const [groups, setGroups] = useStored(STORAGE.tabGroups, (v) =>
     parseGroups(v, [loadJson(STORAGE.stash), loadJson(STORAGE.stash2)]),
   );
+  // The group the window is on keeps what the panels show, as it changes (PRD S-6).
+  useEffect(() => setGroups((g) => setGroupState(g, workspace.group, snapshot(workspace))), [workspace, setGroups]);
   const setMemo = useCallback((path: string, text: string) => setMemos((m) => withMemo(m, path, text)), [setMemos]);
   const pathMoved = useCallback(
     (from: string, to: string, copy = false) => {

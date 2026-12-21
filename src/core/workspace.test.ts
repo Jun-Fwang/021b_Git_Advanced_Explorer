@@ -33,30 +33,39 @@ describe('workspace', () => {
     expect(ws.rightShown).toBe(true);
   });
 
-  it("opens a tab group in place of a panel's tabs and remembers it (S-5)", () => {
-    let ws = createWorkspace(['A:\\', 'B:\\'], ['D:\\'], 0, false);
-    expect(reduce(ws, { type: 'openGroup', side: 0, group: 1, tabs: [] })).toBe(ws);
-    ws = reduce(ws, { type: 'selectTab', side: 0, index: 1 });
+  it('switches to a tab group: both panels show what it kept, and the group is saved (S-6)', () => {
+    let ws = createWorkspace(['A:\\', 'B:\\'], ['D:\\'], 1);
+    expect(ws.group).toBe(0);
+    // Nothing kept: the tabs stay, only the group changes.
+    expect(reduce(ws, { type: 'switchGroup', group: 0, state: null })).toBe(ws);
+    ws = reduce(ws, { type: 'switchGroup', group: 2, state: null });
+    expect(ws.group).toBe(2);
+    expect(paths(ws, 0)).toEqual(['A:\\', 'B:\\']);
     ws = reduce(ws, {
-      type: 'openGroup',
-      side: 1,
-      group: 2,
-      tabs: [{ path: 'X:\\', title: ' 일 ' }, { path: 'Y:\\' }],
+      type: 'switchGroup',
+      group: 1,
+      state: {
+        panels: [
+          { tabs: [{ path: 'X:\\', title: '일' }, { path: 'Y:\\' }], active: 1 },
+          { tabs: [], active: 0 },
+        ],
+        rightShown: false,
+      },
     });
-    expect(paths(ws, 1)).toEqual(['X:\\', 'Y:\\']);
-    expect(ws.panels[1]).toMatchObject({ active: 0, group: 2 });
-    expect(ws.panels[1].tabs[0].title).toBe('일');
-    expect(ws.focused).toBe(1);
-    expect(ws.rightShown).toBe(true);
-    // Other changes keep the group; it is saved between runs.
-    ws = reduce(ws, { type: 'newTab', side: 1, path: 'Z:\\' });
-    ws = reduce(ws, { type: 'closeOtherTabs', side: 1, index: 2 });
-    expect(ws.panels[1].group).toBe(2);
-    expect(fromSaved(JSON.parse(JSON.stringify(toSaved(ws))), start).panels[1].group).toBe(2);
-    expect(reduce(ws, { type: 'setGroup', side: 0, group: 1 }).panels[0].group).toBe(1);
-    ws = reduce(ws, { type: 'setGroup', side: 1, group: undefined });
-    expect(ws.panels[1].group).toBeUndefined();
-    expect(toSaved(ws).panels[1]).not.toHaveProperty('group');
+    expect(paths(ws, 0)).toEqual(['X:\\', 'Y:\\']);
+    expect(ws.panels[0].active).toBe(1);
+    expect(ws.panels[0].tabs[0].title).toBe('일');
+    // A side the group kept nothing for keeps its tabs; a hidden right panel takes the focus away.
+    expect(paths(ws, 1)).toEqual(['D:\\']);
+    expect(ws).toMatchObject({ group: 1, rightShown: false, focused: 0 });
+    const saved = JSON.parse(JSON.stringify(toSaved(ws)));
+    expect(fromSaved(saved, start).group).toBe(1);
+    // Nothing saved: v0.1.7's panel group, else the given pick.
+    delete saved.group;
+    expect(fromSaved(saved, start, () => 2).group).toBe(2);
+    saved.panels[1].group = 0;
+    expect(fromSaved(saved, start, () => 2).group).toBe(0);
+    expect(fromSaved(null, start, () => 1).group).toBe(1);
   });
 
   it('closes the other tabs and keeps a renamed tab name until the tab goes elsewhere (T-5, T-8)', () => {

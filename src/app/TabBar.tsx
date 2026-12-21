@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { addFavorite } from '../core/favorites';
 import { baseName } from '../core/fs';
-import { addToGroup, groupName, setGroupItems } from '../core/tabGroups';
+import { addToGroup, groupName } from '../core/tabGroups';
 import { currentPath, tabTitle, type PanelState, type Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { useExplorer } from './context';
 import { beginDrag, onTabDropped, useDragState } from './dragging';
 
 /**
- * The folder tabs of one panel (PRD T-2, T-3, T-5, T-8, S-5): click, middle-click to close, drag to
+ * The folder tabs of one panel (PRD T-2, T-3, T-5, T-8, S-6): click, middle-click to close, drag to
  * reorder, to the other panel, or to a sidebar tab group or the favorites; the menu also closes the
- * other tabs, names a tab and adds it to a group. A mark in front shows the group the panel opened.
+ * other tabs, names a tab and adds it to another tab group.
  */
 export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
-  const { dispatch, groups, setGroups, setFavorites } = useExplorer();
+  const { dispatch, workspace, groups, setGroups, setFavorites } = useExplorer();
+  /** Groups other than the one the window is on (that one already keeps this tab). */
+  const others = groups.map((_, box) => box).filter((box) => box !== workspace.group);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   /** The tab whose name is being edited (PRD T-5). */
   const [naming, setNaming] = useState<string | null>(null);
@@ -39,38 +41,6 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
       data-side={side}
       data-drop-tab={panel.tabs.length}
     >
-      {panel.group !== undefined && groups[panel.group] && (
-        <button
-          className="tab-group-mark"
-          title={`이 패널은 '${groupName(groups, panel.group)}' 탭 그룹을 열었습니다.\n다른 그룹을 모두 열면 지금 탭이 이 그룹에 저장됩니다.`}
-          onClick={(e) => {
-            const box = panel.group!;
-            setMenu({
-              x: e.clientX,
-              y: e.clientY,
-              items: [
-                {
-                  label: `이 패널의 탭 모두 '${groupName(groups, box)}'에 저장`,
-                  onClick: () =>
-                    setGroups((g) =>
-                      setGroupItems(
-                        g,
-                        box,
-                        panel.tabs.map((t) => ({ path: currentPath(t), title: t.title })),
-                      ),
-                    ),
-                },
-                {
-                  label: '그룹 표시 지우기',
-                  onClick: () => dispatch({ type: 'setGroup', side, group: undefined }),
-                },
-              ],
-            });
-          }}
-        >
-          🗂️ {groupName(groups, panel.group)}
-        </button>
-      )}
       {panel.tabs.map((tab, index) => {
         const path = currentPath(tab);
         const active = index === panel.active;
@@ -106,15 +76,15 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
                   { label: '탭 이름 바꾸기', onClick: () => setNaming(tab.id) },
                   { label: '즐겨찾기에 추가', onClick: () => setFavorites((f) => addFavorite(f, path)) },
                   'separator',
-                  ...groups.map((_, box) => ({
-                    label: `'${groupName(groups, box)}'에 추가`,
-                    onClick: () => setGroups((g) => addToGroup(g, box, path, tab.title)),
+                  ...others.map((box) => ({
+                    label: `'${groupName(groups, box)}' 그룹에 추가`,
+                    onClick: () => setGroups((g) => addToGroup(g, box, side, path, tab.title)),
                   })),
-                  ...groups.map((_, box) => ({
-                    label: `'${groupName(groups, box)}'에 추가하고 닫기`,
+                  ...others.map((box) => ({
+                    label: `'${groupName(groups, box)}' 그룹으로 옮기기 (탭 닫기)`,
                     disabled: panel.tabs.length <= 1,
                     onClick: () => {
-                      setGroups((g) => addToGroup(g, box, path, tab.title));
+                      setGroups((g) => addToGroup(g, box, side, path, tab.title));
                       dispatch({ type: 'closeTab', side, index });
                     },
                   })),

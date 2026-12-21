@@ -214,37 +214,42 @@ button {
   margin-top: 0;
 }
 
-/* A tab group's title: fold button, name, count and "모두 열기" in one row (PRD S-5). */
+/* A tab group's title: fold button, the name (click to switch to the group) and its tab count (PRD S-6). */
 .sidebar h2.group-title {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   align-items: center;
-  padding: 3px 4px 3px 2px;
+  padding: 2px 6px 2px 2px;
+}
+
+.sidebar h2.group-title.current {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .sidebar .group-title button {
   width: auto;
   padding: 1px 4px;
   color: inherit;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.sidebar .group-title .group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.group-side-name {
+  padding: 2px 8px 0;
+  color: var(--fg-muted);
   font-size: 11px;
 }
 
-.sidebar .group-title .group-open {
-  margin-left: auto;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--fg);
-  font-weight: normal;
-}
-
-.sidebar .group-title .group-open:disabled {
-  opacity: 0.5;
-}
-
-.group-name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.sidebar button.group-active {
+  font-weight: bold;
 }
 
 .group-count {
@@ -405,22 +410,6 @@ button {
 }
 
 .tab-close,
-.tab-group-mark {
-  flex: none;
-  align-self: center;
-  max-width: 140px;
-  margin: 0 4px 0 2px;
-  padding: 1px 7px;
-  overflow: hidden;
-  border: 1px solid var(--accent);
-  border-radius: 9px;
-  background: var(--select);
-  color: var(--fg);
-  font-size: 11px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .tab-new {
   width: 22px;
   height: 22px;

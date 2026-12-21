@@ -1,4 +1,5 @@
 import { isWithin, samePath } from './fs/paths';
+import type { GroupState } from './tabGroups';
 
 /**
  * The two panels and their folder tabs (PRD T-1..T-4), as pure state changes so they can
@@ -17,8 +18,6 @@ export interface TabState {
 export interface PanelState {
   tabs: TabState[];
   active: number;
-  /** The tab group this panel opened last (PRD S-5): its tabs are saved there when another is opened. */
-  group?: number;
 }
 
 export type Side = 0 | 1;
@@ -28,6 +27,8 @@ export interface Workspace {
   /** The panel that keys, the sidebar and paste act on. */
   focused: Side;
   rightShown: boolean;
+  /** The tab group the window is on (PRD S-6): it keeps what the panels show. */
+  group: number;
 }
 
 let nextId = 1;
@@ -54,7 +55,7 @@ export const activeTab = (panel: PanelState) => panel.tabs[panel.active];
 
 export function createWorkspace(left: string[], right: string[], focused: Side = 0, rightShown = true): Workspace {
   const panel = (paths: string[]): PanelState => ({ tabs: paths.map(newTab), active: 0 });
-  return { panels: [panel(left), panel(right)], focused, rightShown };
+  return { panels: [panel(left), panel(right)], focused, rightShown, group: 0 };
 }
 
 export type Action =
@@ -62,12 +63,10 @@ export type Action =
   | { type: 'back'; side: Side }
   | { type: 'forward'; side: Side }
   | { type: 'newTab'; side: Side; path: string }
-  /** Opens a tab at `index` of a panel (a tab from a group, PRD S-5). */
+  /** Opens a tab at `index` of a panel (a folder of a tab group, PRD S-6). */
   | { type: 'openTab'; side: Side; index: number; path: string; title?: string }
-  /** The panel's tabs become a group's tabs, and the panel remembers that group (PRD S-5). */
-  | { type: 'openGroup'; side: Side; group: number; tabs: { path: string; title?: string }[] }
-  /** The panel's tabs were saved into `group` (or it forgets its group: `undefined`). */
-  | { type: 'setGroup'; side: Side; group: number | undefined }
+  /** Goes to another tab group and shows what it kept; `null` (nothing kept) keeps the tabs as they are (PRD S-6). */
+  | { type: 'switchGroup'; group: number; state: GroupState | null }
   | { type: 'closeTab'; side: Side; index: number }
   | { type: 'closeOtherTabs'; side: Side; index: number }
   | { type: 'renameTab'; side: Side; index: number; title: string }
@@ -88,8 +87,7 @@ export function rebasePath(path: string, from: string, to: string): string {
 
 function withPanel(ws: Workspace, side: Side, change: (panel: PanelState) => PanelState): Workspace {
   const panels: [PanelState, PanelState] = [...ws.panels];
-  // Changes that rebuild a panel keep what they do not name (the panel's group).
-  panels[side] = { ...panels[side], ...change(panels[side]) };
+  panels[side] = change(panels[side]);
   return { ...ws, panels };
 }
 
@@ -130,22 +128,23 @@ export function reduce(ws: Workspace, action: Action): Workspace {
       });
       return { ...next, rightShown: next.rightShown || action.side === 1 };
     }
-    case 'openGroup': {
-      if (!action.tabs.length) return ws;
-      const tabs = action.tabs.map(({ path, title }) => {
-        const tab = newTab(path);
-        if (title?.trim()) tab.title = title.trim();
-        return tab;
-      });
-      const next = withPanel({ ...ws, focused: action.side }, action.side, () => ({
-        tabs,
-        active: 0,
-        group: action.group,
-      }));
-      return { ...next, rightShown: next.rightShown || action.side === 1 };
+    case 'switchGroup': {
+      const { state } = action;
+      if (!state) return ws.group === action.group ? ws : { ...ws, group: action.group };
+      // A side the group kept no tabs for keeps what it shows (a panel always shows a folder).
+      const panels = ws.panels.map((panel, side) => {
+        const kept = state.panels[side];
+        if (!kept.tabs.length) return panel;
+        const tabs = kept.tabs.map(({ path, title }) => {
+          const tab = newTab(path);
+          if (title?.trim()) tab.title = title.trim();
+          return tab;
+        });
+        return { tabs, active: Math.min(Math.max(0, kept.active), tabs.length - 1) };
+      }) as [PanelState, PanelState];
+      const rightShown = state.rightShown;
+      return { panels, rightShown, focused: rightShown ? ws.focused : 0, group: action.group };
     }
-    case 'setGroup':
-      return withPanel(ws, action.side, (panel) => ({ ...panel, group: action.group }));
     case 'closeTab':
       return withPanel(ws, action.side, (panel) => {
         // The last tab of a panel stays: a panel always shows a folder.
@@ -239,9 +238,11 @@ export function reduce(ws: Workspace, action: Action): Workspace {
 
 /** What is saved between runs: the open folders of each panel, not their histories. */
 export interface SavedWorkspace {
-  panels: { paths: string[]; active: number; titles?: (string | null)[]; group?: number }[];
+  panels: { paths: string[]; active: number; titles?: (string | null)[] }[];
   focused: Side;
   rightShown: boolean;
+  /** Missing before v0.1.8. */
+  group?: number;
 }
 
 export function toSaved(ws: Workspace): SavedWorkspace {
@@ -250,17 +251,23 @@ export function toSaved(ws: Workspace): SavedWorkspace {
       paths: p.tabs.map(currentPath),
       active: p.active,
       ...(p.tabs.some((t) => t.title) ? { titles: p.tabs.map((t) => t.title ?? null) } : {}),
-      ...(p.group !== undefined ? { group: p.group } : {}),
     })),
     focused: ws.focused,
     rightShown: ws.rightShown,
+    group: ws.group,
   };
 }
 
-/** Rebuilds a saved workspace; anything malformed falls back to `fallback`. */
-export function fromSaved(saved: unknown, fallback: Workspace): Workspace {
+/**
+ * Rebuilds a saved workspace; anything malformed falls back to `fallback`. With no group saved,
+ * the group a panel opened in v0.1.7 is taken, else `pickGroup()`.
+ */
+export function fromSaved(saved: unknown, fallback: Workspace, pickGroup: () => number = () => 0): Workspace {
   const s = saved as Partial<SavedWorkspace> | null;
-  if (!s || !Array.isArray(s.panels) || s.panels.length !== 2) return fallback;
+  if (!s || !Array.isArray(s.panels) || s.panels.length !== 2) {
+    const group = pickGroup();
+    return group === fallback.group ? fallback : { ...fallback, group };
+  }
   const panels = s.panels.map((p, i) => {
     const raw = Array.isArray(p?.paths) ? p.paths : [];
     const keep = raw.map((_, j) => j).filter((j) => typeof raw[j] === 'string' && !!raw[j]);
@@ -272,10 +279,12 @@ export function fromSaved(saved: unknown, fallback: Workspace): Workspace {
       const title = titles[j];
       return typeof title === 'string' && title.trim() ? { ...tab, title: title.trim() } : tab;
     });
-    const group = Number.isInteger(p.group) && (p.group as number) >= 0 ? { group: p.group } : {};
-    return { tabs, active, ...group };
+    return { tabs, active };
   }) as [PanelState, PanelState];
   const rightShown = s.rightShown !== false;
   const focused: Side = s.focused === 1 && rightShown ? 1 : 0;
-  return { panels, focused, rightShown };
+  const isGroup = (g: unknown): g is number => Number.isInteger(g) && (g as number) >= 0 && (g as number) < 3;
+  const old = s.panels.map((p) => (p as { group?: unknown } | null)?.group).find(isGroup);
+  const group = isGroup(s.group) ? s.group : (old ?? pickGroup());
+  return { panels, focused, rightShown, group };
 }

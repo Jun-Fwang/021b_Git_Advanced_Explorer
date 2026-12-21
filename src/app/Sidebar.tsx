@@ -23,7 +23,7 @@ const DRIVE_ICON: Record<Drive['kind'], string> = { fixed: 'ðŸ’½', removable: 'ð
 const MOVE_THRESHOLD = 5;
 
 /**
- * Quick places, the user's favorites, the drives and the tab groups (PRD S-1, S-2, S-5); a click
+ * Quick places, the user's favorites, the drives and the tab groups (PRD S-1, S-2, S-6); a click
  * opens it in the focused panel. Favorites are dragged to reorder and have a menu (Explorer, copy
  * path, remove); a tab dragged onto them is added (handled in `TabGroups`).
  */
