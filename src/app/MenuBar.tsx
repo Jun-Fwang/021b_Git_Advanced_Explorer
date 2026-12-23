@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { activeTab, currentPath, LAYOUTS, layoutName } from '../core/workspace';
+import { activeTab, currentPath, LAYOUTS, layoutName, layoutShortcut } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { sendListCommand, useExplorer } from './context';
 import { THEME_LABEL, THEMES } from './theme';
@@ -49,10 +49,15 @@ export function MenuBar({ version, onShowShortcuts, onImport021 }: Props) {
     보기: [
       ...LAYOUTS.map((layout) => ({
         label: layoutName(layout),
-        shortcut: layout === '2h' ? 'Ctrl+D' : undefined,
+        shortcut: layoutShortcut(layout),
         checked: workspace.layout === layout,
         onClick: () => dispatch({ type: 'setLayout', layout }),
       })),
+      {
+        label: '창 1개 ↔ 마지막 분할 모양',
+        shortcut: 'Ctrl+D',
+        onClick: () => dispatch({ type: 'toggleSplit' }),
+      },
       'separator' as const,
       {
         label: '숨김 파일 표시',

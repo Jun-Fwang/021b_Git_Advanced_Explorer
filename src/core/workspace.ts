@@ -31,6 +31,10 @@ export type Layout = '1' | '2h' | '2v' | '4';
 export const LAYOUTS: readonly Layout[] = ['1', '2h', '2v', '4'];
 const LAYOUT_NAME: Record<Layout, string> = { '1': '창 1개', '2h': '좌우 2분할', '2v': '상하 2분할', '4': '4분할' };
 export const layoutName = (layout: Layout) => LAYOUT_NAME[layout];
+/** The key that picks the layout (PRD V-12). */
+export const layoutShortcut = (layout: Layout) => `Ctrl+Alt+${LAYOUTS.indexOf(layout) + 1}`;
+export type SplitLayout = Exclude<Layout, '1'>;
+const isSplit = (v: unknown): v is SplitLayout => v === '2h' || v === '2v' || v === '4';
 export const isLayout = (v: unknown): v is Layout => LAYOUTS.includes(v as Layout);
 
 const SHOWN: Record<Layout, readonly Side[]> = { '1': [0], '2h': [0, 1], '2v': [0, 2], '4': [0, 1, 2, 3] };
@@ -71,6 +75,8 @@ export interface Workspace {
   /** The panel that keys, the sidebar and paste act on (always a shown one). */
   focused: Side;
   layout: Layout;
+  /** The last split layout, where Ctrl+D goes back to from one panel (PRD V-12). */
+  split: SplitLayout;
   /** The tab group the window is on (PRD S-6): it keeps what the panels show. */
   group: number;
 }
@@ -100,13 +106,15 @@ export const activeTab = (panel: PanelState) => panel.tabs[panel.active];
 /** The lower panels start at the same folders as the upper ones. */
 export function createWorkspace(left: string[], right: string[], focused: Side = 0, layout: Layout = '2h'): Workspace {
   const panel = (paths: string[]): PanelState => ({ tabs: paths.map(newTab), active: 0 });
-  return { panels: [panel(left), panel(right), panel(left), panel(right)], focused, layout, group: 0 };
+  const split = layout === '1' ? '2h' : layout;
+  return { panels: [panel(left), panel(right), panel(left), panel(right)], focused, layout, split, group: 0 };
 }
 
 /** The layout changes; the focus moves to the first panel if its panel is hidden now. */
 function setLayout(ws: Workspace, layout: Layout): Workspace {
   if (ws.layout === layout) return ws;
-  return { ...ws, layout, focused: SHOWN[layout].includes(ws.focused) ? ws.focused : 0 };
+  const focused = SHOWN[layout].includes(ws.focused) ? ws.focused : 0;
+  return { ...ws, layout, split: layout === '1' ? ws.split : layout, focused };
 }
 
 /** Shows `side` if the layout hides it (a tab opened or moved there). */
@@ -289,7 +297,7 @@ export function reduce(ws: Workspace, action: Action): Workspace {
     case 'setLayout':
       return setLayout(ws, action.layout);
     case 'toggleSplit':
-      return setLayout(ws, ws.layout === '1' ? '2h' : '1');
+      return setLayout(ws, ws.layout === '1' ? ws.split : '1');
     case 'replace':
       return action.workspace;
   }
@@ -301,6 +309,8 @@ export interface SavedWorkspace {
   focused: Side;
   /** Missing before v0.1.10, which had two panels and `rightShown`. */
   layout?: Layout;
+  /** Missing before v0.1.11. */
+  split?: SplitLayout;
   rightShown?: boolean;
   /** Missing before v0.1.8. */
   group?: number;
@@ -315,6 +325,7 @@ export function toSaved(ws: Workspace): SavedWorkspace {
     })),
     focused: ws.focused,
     layout: ws.layout,
+    split: ws.split,
     group: ws.group,
   };
 }
@@ -350,5 +361,6 @@ export function fromSaved(saved: unknown, fallback: Workspace, pickGroup: () => 
   const isGroup = (g: unknown): g is number => Number.isInteger(g) && (g as number) >= 0;
   const old = s.panels.map((p) => (p as { group?: unknown } | null)?.group).find(isGroup);
   const group = isGroup(s.group) ? s.group : (old ?? pickGroup());
-  return { panels, focused, layout, group };
+  const split = isSplit(s.split) ? s.split : layout === '1' ? '2h' : layout;
+  return { panels, focused, layout, split, group };
 }

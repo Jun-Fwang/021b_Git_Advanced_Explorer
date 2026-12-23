@@ -7,6 +7,7 @@ import {
   createWorkspace,
   currentPath,
   fromSaved,
+  LAYOUTS,
   panelName,
   reduce,
   shownSides,
@@ -340,7 +341,10 @@ function ExplorerApp({ start }: { start: Start }) {
       else if (ctrl && key === 'tab') {
         const n = panel.tabs.length;
         dispatch({ type: 'selectTab', side, index: (panel.active + (e.shiftKey ? n - 1 : 1)) % n });
-      } else if (ctrl && key === 'd') dispatch({ type: 'toggleSplit' });
+      } else if (ctrl && key === 'd' && !e.altKey) dispatch({ type: 'toggleSplit' });
+      // Ctrl+Alt+1~4 pick a layout (PRD V-12); by code, as Alt can change the key's character.
+      else if (ctrl && e.altKey && /^Digit[1-4]$/.test(e.code))
+        dispatch({ type: 'setLayout', layout: LAYOUTS[Number(e.code[5]) - 1] });
       else if (ctrl && key === 'h') updateSettings({ showHidden: !settings.showHidden });
       else if (ctrl && key === 'l') select('.address-input');
       else if (ctrl && key === 'f') select('.filter-input');

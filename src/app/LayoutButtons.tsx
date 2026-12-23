@@ -1,4 +1,4 @@
-import { LAYOUTS, layoutName, type Layout } from '../core/workspace';
+import { LAYOUTS, layoutName, layoutShortcut, type Layout } from '../core/workspace';
 import { useExplorer } from './context';
 
 /** A small picture of the layout: the window's frame and the lines between its panels. */
@@ -32,7 +32,7 @@ export function LayoutButtons() {
             className={on ? 'on' : ''}
             aria-label={layoutName(layout)}
             aria-pressed={on}
-            title={`${layoutName(layout)}${layout === '1' || layout === '2h' ? ' (Ctrl+D 로 1개 ↔ 좌우 2분할)' : ''}`}
+            title={`${layoutName(layout)} (${layoutShortcut(layout)}) · Ctrl+D: 창 1개 ↔ 마지막 분할 모양`}
             onClick={() => dispatch({ type: 'setLayout', layout })}
           >
             <LayoutIcon layout={layout} />

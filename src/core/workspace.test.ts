@@ -145,6 +145,18 @@ describe('workspace', () => {
     expect(reduce(ws, { type: 'toggleSplit' }).layout).toBe('2h');
   });
 
+  it('Ctrl+D goes back to the last split layout, which is saved (V-12)', () => {
+    let ws = reduce(start, { type: 'setLayout', layout: '4' });
+    ws = reduce(ws, { type: 'toggleSplit' });
+    expect(ws).toMatchObject({ layout: '1', split: '4' });
+    expect(reduce(ws, { type: 'toggleSplit' }).layout).toBe('4');
+    expect(fromSaved(JSON.parse(JSON.stringify(toSaved(ws))), start)).toMatchObject({ layout: '1', split: '4' });
+    expect(
+      fromSaved({ panels: [{ paths: ['E:\\'] }, { paths: ['F:\\'] }], focused: 0, layout: '2v' }, start).split,
+    ).toBe('2v');
+    expect(createWorkspace(['C:\\'], ['D:\\'], 0, '1').split).toBe('2h');
+  });
+
   it('splits into up to four panels; hidden ones keep their tabs (V-11)', () => {
     expect(start.panels.map((p) => currentPath(activeTab(p)))).toEqual(['C:\\', 'D:\\', 'C:\\', 'D:\\']);
     let ws = reduce(start, { type: 'newTab', side: 2, path: 'C:\\low' });

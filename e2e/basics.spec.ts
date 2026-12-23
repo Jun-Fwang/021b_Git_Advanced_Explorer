@@ -99,7 +99,7 @@ test('tabs open, close and come back after a restart (T-2, T-4)', async ({ page 
 
 test('hides the right panel and hidden files from the View menu (V-1, V-2)', async ({ page }) => {
   await page.getByRole('button', { name: '보기' }).dispatchEvent('mousedown');
-  await page.getByRole('menuitem', { name: '창 1개' }).click();
+  await page.getByRole('menuitem', { name: /^창 1개\s*Ctrl/ }).click();
   await expect(panel(page, 1)).toHaveCount(0);
 
   await row(page, 0, 'Users').dblclick();
@@ -528,6 +528,18 @@ test('the window splits into up to four panels with the picture buttons (V-11)',
   await page.getByRole('button', { name: '보기' }).dispatchEvent('mousedown');
   await expect(page.getByRole('menuitem', { name: '상하 2분할' })).toBeVisible();
   await page.keyboard.press('Escape');
+  // Ctrl+D hides the split and brings back the last one; Ctrl+Alt+1~4 pick a layout (V-12).
+  await list(page, 0).focus();
+  await page.keyboard.press('Control+d');
+  await expect(page.locator('.panel')).toHaveCount(1);
+  await page.keyboard.press('Control+d');
+  await expect(panel(page, 2)).toBeVisible();
+  await expect(panel(page, 1)).toHaveCount(0);
+  await page.keyboard.press('Control+Alt+4');
+  await expect(page.locator('.panel')).toHaveCount(4);
+  await page.keyboard.press('Control+Alt+2');
+  await expect(layout('좌우 2분할')).toHaveAttribute('aria-pressed', 'true');
+  await expect(layout('4분할')).toHaveAttribute('title', /Ctrl\+Alt\+4/);
   // A tab group keeps its layout; the layout is kept after a restart.
   const nameButton = (n: number) => page.locator('h2.group-title').nth(n).locator('.group-name');
   await layout('4분할').click();
