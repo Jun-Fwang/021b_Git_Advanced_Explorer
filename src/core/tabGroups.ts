@@ -1,9 +1,19 @@
 import { normalizePath, samePath } from './fs/paths';
-import { currentPath, rebasePath, type Workspace } from './workspace';
+import {
+  currentPath,
+  isLayout,
+  rebasePath,
+  shownSides,
+  SIDES,
+  withShown,
+  type Layout,
+  type Side,
+  type Workspace,
+} from './workspace';
 
 /**
- * Tab groups as workspaces (PRD S-6): each of the three groups keeps the folder tabs of both
- * panels, which tab is active on each side and whether the right panel is shown. The group the
+ * Tab groups as workspaces (PRD S-6, V-11): each group keeps the folder tabs of all four panels,
+ * which tab is active in each and the window's layout (which panels are shown). The group the
  * window is on follows the screen as it changes; clicking another group's name puts that group's
  * tabs back. Pure state changes so they can be tested without a screen.
  */
@@ -19,11 +29,13 @@ export interface GroupPanel {
   active: number;
 }
 
-/** Both panels of a group, as they were last. */
+/** The panels of a group (four, in `Side` order) and its layout, as they were last. */
 export interface GroupState {
-  panels: readonly [GroupPanel, GroupPanel];
-  rightShown: boolean;
+  panels: readonly GroupPanel[];
+  layout: Layout;
 }
+
+const emptyPanels = (): GroupPanel[] => SIDES.map(() => ({ tabs: [], active: 0 }));
 
 export interface TabGroup {
   /** The user's name for the group; empty shows the default `그룹 N`. */
@@ -49,9 +61,11 @@ export const placeGroup = (place: string | null | undefined) => {
 
 export const groupName = (groups: TabGroups, box: number) => groups[box]?.name || `그룹 ${box + 1}`;
 
-/** How many tabs a group keeps, both panels together. */
+/** How many tabs a group shows, its shown panels together. */
 export const groupTabCount = (group: TabGroup | undefined) =>
-  group?.state ? group.state.panels[0].tabs.length + group.state.panels[1].tabs.length : 0;
+  group?.state
+    ? shownSides(group.state.layout).reduce<number>((n, side) => n + group.state!.panels[side].tabs.length, 0)
+    : 0;
 
 /** The first group with nothing kept, or the first group. */
 export const firstEmptyGroup = (groups: TabGroups) =>
@@ -72,11 +86,11 @@ function withGroup(groups: TabGroups, box: number, change: (g: TabGroup) => TabG
 
 /** What the window shows now, as a group keeps it. */
 export function snapshot(ws: Workspace): GroupState {
-  const panel = (side: 0 | 1): GroupPanel => ({
+  const panels = SIDES.map((side) => ({
     tabs: ws.panels[side].tabs.map((t) => item(currentPath(t), t.title)),
     active: ws.panels[side].active,
-  });
-  return { panels: [panel(0), panel(1)], rightShown: ws.rightShown };
+  }));
+  return { panels, layout: ws.layout };
 }
 
 /** Keeps `state` in a group; the same groups come back when nothing changed (so saving can follow the screen). */
@@ -86,24 +100,18 @@ export function setGroupState(groups: TabGroups, box: number, state: GroupState 
   return withGroup(groups, box, (g) => ({ ...g, state }));
 }
 
-/** Adds a tab to the end of one panel of a group (a group with nothing kept starts with it). */
-export function addToGroup(groups: TabGroups, box: number, side: 0 | 1, path: string, title?: string): TabGroups {
+/** Adds a tab to the end of one panel of a group, which the group then shows (one with nothing kept starts with it). */
+export function addToGroup(groups: TabGroups, box: number, side: Side, path: string, title?: string): TabGroups {
   const next = item(path, title);
-  const state: GroupState = groups[box]?.state ?? {
-    panels: [
-      { tabs: [], active: 0 },
-      { tabs: [], active: 0 },
-    ],
-    rightShown: side === 1,
-  };
+  const state: GroupState = groups[box]?.state ?? { panels: emptyPanels(), layout: '1' };
   const panels = state.panels.map((p, i) =>
     i === side && !p.tabs.some((t) => samePath(t.path, next.path)) ? { ...p, tabs: [...p.tabs, next] } : p,
-  ) as [GroupPanel, GroupPanel];
-  return setGroupState(groups, box, { panels, rightShown: state.rightShown || side === 1 });
+  );
+  return setGroupState(groups, box, { panels, layout: withShown(state.layout, side) });
 }
 
 /** Takes one tab out of one panel of a group; a group left with no tabs keeps nothing. */
-export function removeFromGroup(groups: TabGroups, box: number, side: 0 | 1, index: number): TabGroups {
+export function removeFromGroup(groups: TabGroups, box: number, side: Side, index: number): TabGroups {
   const state = groups[box]?.state;
   if (!state) return groups;
   const panels = state.panels.map((p, i) => {
@@ -111,8 +119,8 @@ export function removeFromGroup(groups: TabGroups, box: number, side: 0 | 1, ind
     const tabs = p.tabs.filter((_, j) => j !== index);
     const active = index < p.active ? p.active - 1 : Math.min(p.active, Math.max(0, tabs.length - 1));
     return { tabs, active };
-  }) as [GroupPanel, GroupPanel];
-  const empty = !panels[0].tabs.length && !panels[1].tabs.length;
+  });
+  const empty = panels.every((p) => !p.tabs.length);
   return setGroupState(groups, box, empty ? null : { ...state, panels });
 }
 
@@ -146,7 +154,7 @@ export function rebaseGroups(groups: TabGroups, from: string, to: string): TabGr
         return path === t.path ? t : { ...t, path };
       }),
     });
-    const panels = [follow(g.state.panels[0]), follow(g.state.panels[1])] as const;
+    const panels = g.state.panels.map(follow);
     next = setGroupState(next, box, { ...g.state, panels });
   });
   return next;
@@ -173,24 +181,22 @@ function parsePanel(value: unknown): GroupPanel {
 
 /** A list of tabs from an older version: they become the left panel of the group. */
 function fromList(items: GroupItem[]): GroupState | null {
-  return items.length
-    ? {
-        panels: [
-          { tabs: items, active: 0 },
-          { tabs: [], active: 0 },
-        ],
-        rightShown: true,
-      }
-    : null;
+  if (!items.length) return null;
+  const panels = emptyPanels();
+  panels[0] = { tabs: items, active: 0 };
+  return { panels, layout: '2h' };
 }
 
+/** Groups saved before four panels (v0.1.8–0.1.9) have two panels and `rightShown`. */
 function parseState(value: unknown): GroupState | null {
   if (typeof value !== 'object' || value === null) return null;
-  const s = value as { panels?: unknown; rightShown?: unknown };
-  if (!Array.isArray(s.panels) || s.panels.length !== 2) return null;
-  const panels = [parsePanel(s.panels[0]), parsePanel(s.panels[1])] as const;
-  if (!panels[0].tabs.length && !panels[1].tabs.length) return null;
-  return { panels, rightShown: s.rightShown !== false };
+  const s = value as { panels?: unknown; layout?: unknown; rightShown?: unknown };
+  if (!Array.isArray(s.panels) || (s.panels.length !== 2 && s.panels.length !== 4)) return null;
+  const list = s.panels as unknown[];
+  const panels = SIDES.map((side) => parsePanel(list[side]));
+  if (panels.every((p) => !p.tabs.length)) return null;
+  const layout: Layout = isLayout(s.layout) ? s.layout : s.rightShown === false ? '1' : '2h';
+  return { panels, layout };
 }
 
 /**

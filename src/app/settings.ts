@@ -17,6 +17,8 @@ export interface Settings {
   /** Sidebar width in px and the left panel's share of the rest, dragged by the user. */
   sidebarWidth: number;
   split: number;
+  /** The upper panels' share of the height when the panels are stacked (PRD V-11). */
+  splitV: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   columns: DEFAULT_COLUMNS,
   sidebarWidth: SIDEBAR.default,
   split: SPLIT.default,
+  splitV: SPLIT.default,
 };
 
 export const STORAGE = {
@@ -75,6 +78,7 @@ function loadSettings(): Settings {
     columns: parseColumns(s.columns),
     sidebarWidth: clampSidebar(s.sidebarWidth),
     split: clampSplit(s.split),
+    splitV: clampSplit(s.splitV),
   };
 }
 

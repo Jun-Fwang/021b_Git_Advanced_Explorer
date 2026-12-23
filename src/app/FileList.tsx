@@ -6,7 +6,7 @@ import { COLUMN_LABELS, gridColumns, totalWidth, type ColumnKey } from '../core/
 import { addFavorite, removeFavorite } from '../core/favorites';
 import { getMemo } from '../core/memos';
 import { baseName, CANCELLED, isWithin, parentPath, samePath, type FolderSize, type FsEntry } from '../core/fs';
-import type { Side } from '../core/workspace';
+import { nextShown, shownSides, type Side } from '../core/workspace';
 import { ColumnHeader } from './ColumnHeader';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { PropertiesDialog } from './PropertiesDialog';
@@ -542,8 +542,8 @@ export function FileList({ side, path, filter, focused, onOpenFolder, onOpenInNe
     else if (ctrl && key.toLowerCase() === 'c') mark('copy', selection());
     else if (ctrl && key.toLowerCase() === 'x') mark('cut', selection());
     else if (ctrl && key.toLowerCase() === 'v') paste();
-    else if (key === 'Tab' && !ctrl && workspace.rightShown) {
-      const other = (1 - side) as Side;
+    else if (key === 'Tab' && !ctrl && shownSides(workspace.layout).length > 1) {
+      const other = nextShown(side, workspace.layout);
       dispatch({ type: 'focus', side: other });
       focusList(other);
     } else if (key === 'Escape') setSelected(new Set());

@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { addFavorite, removeFavorite } from '../core/favorites';
 import { normalizePath, parentPath, samePath } from '../core/fs';
 import { describeStep } from '../core/undo';
-import { activeTab, currentPath, type Side } from '../core/workspace';
+import { activeTab, currentPath, pairOf, type Side } from '../core/workspace';
 import { focusList, sendListCommand, useExplorer } from './context';
 import { showError } from './platform';
 import { FileList } from './FileList';
+import { LayoutButtons } from './LayoutButtons';
 import { TabBar } from './TabBar';
 
-/** One side of the window: tabs, navigation bar and the file list of the active tab (PRD T-1). */
+/** One panel of the window: tabs, navigation bar and the file list of the active tab (PRD T-1). */
 export function Panel({ side }: { side: Side }) {
   const { fs, workspace, dispatch, refresh, nextUndo, undo, favorites, setFavorites } = useExplorer();
   const panel = workspace.panels[side];
@@ -27,6 +28,8 @@ export function Panel({ side }: { side: Side }) {
     <section
       className={`panel${focused ? ' focused' : ''}`}
       data-side={side}
+      // Its cell in the window's grid: column 1 is the sidebar (PRD V-11).
+      style={{ gridColumn: (side % 2) + 2, gridRow: Math.floor(side / 2) + 1 }}
       onMouseDown={() => !focused && dispatch({ type: 'focus', side })}
     >
       <TabBar side={side} panel={panel} />
@@ -81,17 +84,7 @@ export function Panel({ side }: { side: Side }) {
             focusList(side);
           }}
         />
-        {side === 0 && (
-          <button
-            title={workspace.rightShown ? '오른쪽 패널 숨기기 (Ctrl+D)' : '오른쪽 패널 표시 (Ctrl+D)'}
-            aria-label="오른쪽 패널 표시"
-            aria-pressed={workspace.rightShown}
-            className={workspace.rightShown ? 'on' : ''}
-            onClick={() => dispatch({ type: 'toggleRight' })}
-          >
-            ⚡
-          </button>
-        )}
+        {side === 0 && <LayoutButtons />}
         <button
           title={nextUndo ? `실행 취소: ${describeStep(nextUndo)} (Ctrl+Z)` : '실행 취소 (Ctrl+Z)'}
           aria-label="실행 취소"
@@ -156,11 +149,7 @@ export function Panel({ side }: { side: Side }) {
         focused={focused}
         onOpenFolder={go}
         onOpenInNewTab={(p) => dispatch({ type: 'newTab', side, path: p })}
-        onOpenInOtherPanel={(p) => {
-          const other = (1 - side) as Side;
-          if (!workspace.rightShown) dispatch({ type: 'toggleRight' });
-          dispatch({ type: 'navigate', side: other, path: p });
-        }}
+        onOpenInOtherPanel={(p) => dispatch({ type: 'navigate', side: pairOf(side, workspace.layout), path: p })}
       />
     </section>
   );

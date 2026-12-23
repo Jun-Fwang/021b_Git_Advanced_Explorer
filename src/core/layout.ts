@@ -14,8 +14,15 @@ export function clampSplit(ratio: unknown): number {
   return Math.round(Math.min(SPLIT.max, Math.max(SPLIT.min, r)) * 1000) / 1000;
 }
 
-/** CSS grid columns of the window: sidebar, then one panel or two panels split by `split`. */
-export function workspaceColumns(sidebar: number, split: number, twoPanels: boolean): string {
-  if (!twoPanels) return `${sidebar}px minmax(0, 1fr)`;
-  return `${sidebar}px minmax(0, ${split}fr) minmax(0, ${Math.round((1 - split) * 1000) / 1000}fr)`;
+const rest = (r: number) => Math.round((1 - r) * 1000) / 1000;
+
+/** CSS grid columns of the window: sidebar, then one column of panels or two split by `split`. */
+export function workspaceColumns(sidebar: number, split: number, twoColumns: boolean): string {
+  if (!twoColumns) return `${sidebar}px minmax(0, 1fr)`;
+  return `${sidebar}px minmax(0, ${split}fr) minmax(0, ${rest(split)}fr)`;
+}
+
+/** CSS grid rows of the window: one row of panels, or two split by `splitV` (the upper row's share, PRD V-11). */
+export function workspaceRows(splitV: number, twoRows: boolean): string {
+  return twoRows ? `minmax(0, ${splitV}fr) minmax(0, ${rest(splitV)}fr)` : 'minmax(0, 1fr)';
 }

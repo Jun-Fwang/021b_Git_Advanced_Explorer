@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { activeTab, currentPath } from '../core/workspace';
+import { activeTab, currentPath, LAYOUTS, layoutName } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { sendListCommand, useExplorer } from './context';
 import { THEME_LABEL, THEMES } from './theme';
@@ -47,12 +47,13 @@ export function MenuBar({ version, onShowShortcuts, onImport021 }: Props) {
       { label: '모두 선택', shortcut: 'Ctrl+A', onClick: () => sendListCommand(side, 'selectAll') },
     ],
     보기: [
-      {
-        label: '오른쪽 패널 표시',
-        shortcut: 'Ctrl+D',
-        checked: workspace.rightShown,
-        onClick: () => dispatch({ type: 'toggleRight' }),
-      },
+      ...LAYOUTS.map((layout) => ({
+        label: layoutName(layout),
+        shortcut: layout === '2h' ? 'Ctrl+D' : undefined,
+        checked: workspace.layout === layout,
+        onClick: () => dispatch({ type: 'setLayout', layout }),
+      })),
+      'separator' as const,
       {
         label: '숨김 파일 표시',
         shortcut: 'Ctrl+H',

@@ -16,14 +16,20 @@ import {
   setGroupState,
   type GroupItem,
 } from '../core/tabGroups';
-import { currentPath, type Side } from '../core/workspace';
+import { currentPath, panelName, shownSides, type Layout, type Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { FileIcon } from './FileIcon';
 import { focusList, useExplorer } from './context';
 import { beginDrag, onGroupItemDropped, onPlaceDropped, useDragState } from './dragging';
 import { confirmAction, errorText, showError } from './platform';
 
-const SIDE_NAME = ['왼쪽', '오른쪽'] as const;
+/** A small mark of where the panel sits in its layout. */
+const MARK: Record<Layout, readonly string[]> = {
+  '1': ['□', '', '', ''],
+  '2h': ['◧', '◨', '', ''],
+  '2v': ['⬒', '', '⬓', ''],
+  '4': ['◰', '◳', '◱', '◲'],
+};
 
 /**
  * The sidebar's tab groups as workspaces (PRD S-6, S-7: three at first, more with ＋, deleted from the menu). Each keeps the tabs of both panels; the
@@ -68,7 +74,8 @@ export function TabGroups() {
   const switchTo = (box: number) => {
     if (box === current) return;
     dispatch({ type: 'switchGroup', group: box, state: groups[box]?.state ?? null });
-    focusList(groups[box]?.state?.rightShown === false ? 0 : side);
+    const layout = groups[box]?.state?.layout ?? workspace.layout;
+    focusList(shownSides(layout).includes(side) ? side : 0);
   };
 
   /** The focused panel's current tab goes to the folder (no new tab). */
@@ -169,6 +176,7 @@ export function TabGroups() {
         const drop = dropClass(box);
         const live = box === current;
         const panels = group.state?.panels;
+        const layoutOf = group.state?.layout ?? '2h';
         return (
           <Fragment key={place}>
             <h2
@@ -198,9 +206,9 @@ export function TabGroups() {
                   aria-current={live || undefined}
                   title={
                     live
-                      ? '지금 작업 중인 그룹입니다 (양쪽 패널의 탭이 여기에 저장됩니다). 두 번 클릭해 이름 바꾸기'
+                      ? '지금 작업 중인 그룹입니다 (창 나누기 모양과 모든 패널의 탭이 여기에 저장됩니다). 두 번 클릭해 이름 바꾸기'
                       : group.state
-                        ? '누르면 지금 탭을 저장하고 이 그룹의 양쪽 패널 탭으로 바꿉니다. 두 번 클릭해 이름 바꾸기'
+                        ? '누르면 지금 탭을 저장하고 이 그룹의 창 나누기 모양과 패널 탭으로 바꿉니다. 두 번 클릭해 이름 바꾸기'
                         : '비어 있는 그룹: 누르면 지금 탭으로 이 그룹을 시작합니다. 두 번 클릭해 이름 바꾸기'
                   }
                   onClick={() => switchTo(box)}
@@ -218,11 +226,11 @@ export function TabGroups() {
                 data-drop-place={live ? undefined : place}
               >
                 {panels ? (
-                  ([0, 1] as const).map((from) =>
-                    panels[from].tabs.length && (from === 0 || group.state?.rightShown) ? (
-                      <ul key={from} aria-label={`${name} ${SIDE_NAME[from]}`} className="group-side">
+                  shownSides(layoutOf).map((from) =>
+                    panels[from].tabs.length ? (
+                      <ul key={from} aria-label={`${name} ${panelName(from, layoutOf)}`} className="group-side">
                         <li className="group-side-name" aria-hidden>
-                          {from === 0 ? '◧' : '◨'} {SIDE_NAME[from]} 패널
+                          {MARK[layoutOf][from]} {panelName(from, layoutOf)} 패널
                         </li>
                         {panels[from].tabs.map((item, i) => {
                           const label = item.title || baseName(item.path);

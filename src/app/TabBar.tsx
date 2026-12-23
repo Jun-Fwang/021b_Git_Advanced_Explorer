@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { addFavorite } from '../core/favorites';
 import { baseName } from '../core/fs';
 import { addToGroup, groupName } from '../core/tabGroups';
-import { currentPath, tabTitle, type PanelState, type Side } from '../core/workspace';
+import { currentPath, pairOf, tabTitle, type PanelState, type Side } from '../core/workspace';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { useExplorer } from './context';
 import { beginDrag, onTabDropped, useDragState } from './dragging';
@@ -71,7 +71,13 @@ export function TabBar({ side, panel }: { side: Side; panel: PanelState }) {
                     label: '반대쪽 패널로 옮기기',
                     disabled: panel.tabs.length <= 1,
                     onClick: () =>
-                      dispatch({ type: 'moveTab', from: side, index, to: (1 - side) as Side, toIndex: 999 }),
+                      dispatch({
+                        type: 'moveTab',
+                        from: side,
+                        index,
+                        to: pairOf(side, workspace.layout),
+                        toIndex: 999,
+                      }),
                   },
                   { label: '탭 이름 바꾸기', onClick: () => setNaming(tab.id) },
                   { label: '즐겨찾기에 추가', onClick: () => setFavorites((f) => addFavorite(f, path)) },

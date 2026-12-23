@@ -7,7 +7,10 @@ import {
   createWorkspace,
   currentPath,
   fromSaved,
+  panelName,
   reduce,
+  shownSides,
+  SIDES,
   toSaved,
   type Side,
   type Workspace,
@@ -32,7 +35,7 @@ import { ViewErrorBoundary } from './app/ViewErrorBoundary';
 import { DragGhost } from './app/DragGhost';
 import { listenForOutsideDrops } from './app/dragging';
 import { Splitters } from './app/Splitters';
-import { workspaceColumns } from './core/layout';
+import { workspaceColumns, workspaceRows } from './core/layout';
 
 /** Ctrl+wheel travel for one zoom step (as in 802). */
 const WHEEL_STEP = 60;
@@ -148,18 +151,19 @@ function ExplorerApp({ start }: { start: Start }) {
 
   // Folder watching (PRD F-14): the folders both lists show; a change made by another program
   // refreshes them. Not during a copy or move: it refreshes when it ends anyway.
-  const [shownDirs, setShownDirs] = useState<[string[], string[]]>([[], []]);
+  const [shownDirs, setShownDirs] = useState<string[][]>(() => SIDES.map(() => []));
   const showDirs = useCallback(
     (side: Side, dirs: string[]) =>
       setShownDirs((old) => {
         if (old[side].join('|') === dirs.join('|')) return old;
-        const next: [string[], string[]] = [...old];
+        const next = [...old];
         next[side] = dirs;
         return next;
       }),
     [],
   );
-  const watchList = [...new Set([...shownDirs[0], ...(workspace.rightShown ? shownDirs[1] : [])])].join('|');
+  const sides = shownSides(workspace.layout);
+  const watchList = [...new Set(sides.flatMap((s) => shownDirs[s]))].join('|');
   useEffect(() => {
     fileSystem.watch(watchList ? watchList.split('|') : []).catch(() => {});
   }, [watchList]);
@@ -248,11 +252,10 @@ function ExplorerApp({ start }: { start: Start }) {
             }),
           );
           if (panels.some((p) => p.paths.length)) {
-            const ws = fromSaved({ ...legacy.tabs, panels, rightShown: true }, workspace);
-            dispatch({
-              type: 'replace',
-              workspace: { ...ws, rightShown: panels[1].paths.length > 0 || workspace.rightShown },
-            });
+            // 021 has two panels: they go to the upper two, and the right one is shown if it has tabs.
+            const ws = fromSaved({ ...legacy.tabs, panels, layout: workspace.layout }, workspace);
+            const layout = panels[1].paths.length && workspace.layout === '1' ? '2h' : workspace.layout;
+            dispatch({ type: 'replace', workspace: { ...ws, layout } });
           }
         }
       } catch (e) {
@@ -337,7 +340,7 @@ function ExplorerApp({ start }: { start: Start }) {
       else if (ctrl && key === 'tab') {
         const n = panel.tabs.length;
         dispatch({ type: 'selectTab', side, index: (panel.active + (e.shiftKey ? n - 1 : 1)) % n });
-      } else if (ctrl && key === 'd') dispatch({ type: 'toggleRight' });
+      } else if (ctrl && key === 'd') dispatch({ type: 'toggleSplit' });
       else if (ctrl && key === 'h') updateSettings({ showHidden: !settings.showHidden });
       else if (ctrl && key === 'l') select('.address-input');
       else if (ctrl && key === 'f') select('.filter-input');
@@ -405,7 +408,8 @@ function ExplorerApp({ start }: { start: Start }) {
     ],
   );
 
-  const sides: Side[] = workspace.rightShown ? [0, 1] : [0];
+  const twoColumns = sides.some((s) => s % 2 === 1);
+  const twoRows = sides.some((s) => s >= 2);
   return (
     <ExplorerContext.Provider value={explorer}>
       <div className="app">
@@ -417,21 +421,24 @@ function ExplorerApp({ start }: { start: Start }) {
         <main
           className="workspace"
           style={{
-            gridTemplateColumns: workspaceColumns(settings.sidebarWidth, settings.split, workspace.rightShown),
+            gridTemplateColumns: workspaceColumns(settings.sidebarWidth, settings.split, twoColumns),
+            gridTemplateRows: workspaceRows(settings.splitV, twoRows),
           }}
         >
           <ViewErrorBoundary label="왼쪽 목록">
             <Sidebar home={start.home} drives={start.drives} />
           </ViewErrorBoundary>
           {sides.map((side) => (
-            <ViewErrorBoundary key={side} label={side === 0 ? '왼쪽 패널' : '오른쪽 패널'}>
+            <ViewErrorBoundary key={side} label={`${panelName(side, workspace.layout)} 패널`}>
               <Panel side={side} />
             </ViewErrorBoundary>
           ))}
           <Splitters
             sidebar={settings.sidebarWidth}
             split={settings.split}
-            twoPanels={workspace.rightShown}
+            splitV={settings.splitV}
+            twoColumns={twoColumns}
+            twoRows={twoRows}
             onChange={updateSettings}
           />
         </main>

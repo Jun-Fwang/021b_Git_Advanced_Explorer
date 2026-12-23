@@ -2,8 +2,10 @@ import { isWithin, samePath } from './fs/paths';
 import type { GroupState } from './tabGroups';
 
 /**
- * The two panels and their folder tabs (PRD T-1..T-4), as pure state changes so they can
- * be tested without a screen. Each tab keeps its own back/forward history.
+ * The panels and their folder tabs (PRD T-1..T-4, V-11), as pure state changes so they can
+ * be tested without a screen. Each tab keeps its own back/forward history. There are always
+ * four panels (top-left, top-right, bottom-left, bottom-right); the layout says which are shown,
+ * and a hidden panel keeps its tabs.
  */
 
 export interface TabState {
@@ -20,13 +22,55 @@ export interface PanelState {
   active: number;
 }
 
-export type Side = 0 | 1;
+/** A panel: 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right. */
+export type Side = 0 | 1 | 2 | 3;
+export const SIDES: readonly Side[] = [0, 1, 2, 3];
+
+/** One panel, two side by side, two stacked, or four (PRD V-11). */
+export type Layout = '1' | '2h' | '2v' | '4';
+export const LAYOUTS: readonly Layout[] = ['1', '2h', '2v', '4'];
+const LAYOUT_NAME: Record<Layout, string> = { '1': '창 1개', '2h': '좌우 2분할', '2v': '상하 2분할', '4': '4분할' };
+export const layoutName = (layout: Layout) => LAYOUT_NAME[layout];
+export const isLayout = (v: unknown): v is Layout => LAYOUTS.includes(v as Layout);
+
+const SHOWN: Record<Layout, readonly Side[]> = { '1': [0], '2h': [0, 1], '2v': [0, 2], '4': [0, 1, 2, 3] };
+export const shownSides = (layout: Layout) => SHOWN[layout];
+
+/** The smallest layout that shows what `layout` shows and `side` too. */
+export function withShown(layout: Layout, side: Side): Layout {
+  if (SHOWN[layout].includes(side)) return layout;
+  const all = [...SHOWN[layout], side];
+  if (all.every((s) => s === 0 || s === 1)) return '2h';
+  if (all.every((s) => s === 0 || s === 2)) return '2v';
+  return '4';
+}
+
+/** The "other panel" (Tab-free moves, open there): the one beside it in its row, or above/below when stacked. */
+export function pairOf(side: Side, layout: Layout): Side {
+  if (layout === '2v' && (side === 0 || side === 2)) return side === 0 ? 2 : 0;
+  return (side ^ 1) as Side;
+}
+
+/** The shown panel after `side`, in reading order (the Tab key). */
+export function nextShown(side: Side, layout: Layout): Side {
+  const shown = SHOWN[layout];
+  return shown[(shown.indexOf(side) + 1) % shown.length] ?? 0;
+}
+
+const NAMES: Record<Layout, readonly string[]> = {
+  '1': ['패널', '', '', ''],
+  '2h': ['왼쪽', '오른쪽', '', ''],
+  '2v': ['위', '', '아래', ''],
+  '4': ['왼쪽 위', '오른쪽 위', '왼쪽 아래', '오른쪽 아래'],
+};
+/** What a panel is called in the layout: 왼쪽, 오른쪽 위… */
+export const panelName = (side: Side, layout: Layout) => NAMES[layout][side] || NAMES['4'][side];
 
 export interface Workspace {
-  panels: [PanelState, PanelState];
-  /** The panel that keys, the sidebar and paste act on. */
+  panels: PanelState[];
+  /** The panel that keys, the sidebar and paste act on (always a shown one). */
   focused: Side;
-  rightShown: boolean;
+  layout: Layout;
   /** The tab group the window is on (PRD S-6): it keeps what the panels show. */
   group: number;
 }
@@ -53,10 +97,20 @@ function goTo(tab: TabState, history: string[], index: number): TabState {
 
 export const activeTab = (panel: PanelState) => panel.tabs[panel.active];
 
-export function createWorkspace(left: string[], right: string[], focused: Side = 0, rightShown = true): Workspace {
+/** The lower panels start at the same folders as the upper ones. */
+export function createWorkspace(left: string[], right: string[], focused: Side = 0, layout: Layout = '2h'): Workspace {
   const panel = (paths: string[]): PanelState => ({ tabs: paths.map(newTab), active: 0 });
-  return { panels: [panel(left), panel(right)], focused, rightShown, group: 0 };
+  return { panels: [panel(left), panel(right), panel(left), panel(right)], focused, layout, group: 0 };
 }
+
+/** The layout changes; the focus moves to the first panel if its panel is hidden now. */
+function setLayout(ws: Workspace, layout: Layout): Workspace {
+  if (ws.layout === layout) return ws;
+  return { ...ws, layout, focused: SHOWN[layout].includes(ws.focused) ? ws.focused : 0 };
+}
+
+/** Shows `side` if the layout hides it (a tab opened or moved there). */
+const reveal = (ws: Workspace, side: Side) => setLayout(ws, withShown(ws.layout, side));
 
 export type Action =
   | { type: 'navigate'; side: Side; path: string }
@@ -77,7 +131,9 @@ export type Action =
   | { type: 'replaceCurrent'; side: Side; path: string }
   | { type: 'renamePath'; from: string; to: string }
   | { type: 'focus'; side: Side }
-  | { type: 'toggleRight' }
+  | { type: 'setLayout'; layout: Layout }
+  /** Ctrl+D: one panel, or back to two side by side. */
+  | { type: 'toggleSplit' }
   | { type: 'replace'; workspace: Workspace };
 
 /** `C:\a\b` with `C:\a` renamed to `C:\x` is `C:\x\b`; paths outside `from` stay. */
@@ -88,7 +144,7 @@ export function rebasePath(path: string, from: string, to: string): string {
 }
 
 function withPanel(ws: Workspace, side: Side, change: (panel: PanelState) => PanelState): Workspace {
-  const panels: [PanelState, PanelState] = [...ws.panels];
+  const panels = [...ws.panels];
   panels[side] = change(panels[side]);
   return { ...ws, panels };
 }
@@ -103,7 +159,7 @@ function withActiveTab(ws: Workspace, side: Side, change: (tab: TabState) => Tab
 export function reduce(ws: Workspace, action: Action): Workspace {
   switch (action.type) {
     case 'navigate':
-      return withActiveTab({ ...ws, focused: action.side }, action.side, (tab) => {
+      return withActiveTab(reveal({ ...ws, focused: action.side }, action.side), action.side, (tab) => {
         if (samePath(currentPath(tab), action.path)) return tab;
         const history = [...tab.history.slice(0, tab.index + 1), action.path];
         return goTo(tab, history, history.length - 1);
@@ -115,7 +171,7 @@ export function reduce(ws: Workspace, action: Action): Workspace {
         goTo(tab, tab.history, Math.min(tab.history.length - 1, tab.index + 1)),
       );
     case 'newTab':
-      return withPanel({ ...ws, focused: action.side }, action.side, (panel) => ({
+      return withPanel(reveal({ ...ws, focused: action.side }, action.side), action.side, (panel) => ({
         tabs: [...panel.tabs, newTab(action.path)],
         active: panel.tabs.length,
       }));
@@ -128,7 +184,7 @@ export function reduce(ws: Workspace, action: Action): Workspace {
         tabs.splice(index, 0, tab);
         return { tabs, active: index };
       });
-      return { ...next, rightShown: next.rightShown || action.side === 1 };
+      return reveal(next, action.side);
     }
     case 'switchGroup': {
       const { state } = action;
@@ -136,16 +192,15 @@ export function reduce(ws: Workspace, action: Action): Workspace {
       // A side the group kept no tabs for keeps what it shows (a panel always shows a folder).
       const panels = ws.panels.map((panel, side) => {
         const kept = state.panels[side];
-        if (!kept.tabs.length) return panel;
+        if (!kept?.tabs.length) return panel;
         const tabs = kept.tabs.map(({ path, title }) => {
           const tab = newTab(path);
           if (title?.trim()) tab.title = title.trim();
           return tab;
         });
         return { tabs, active: Math.min(Math.max(0, kept.active), tabs.length - 1) };
-      }) as [PanelState, PanelState];
-      const rightShown = state.rightShown;
-      return { panels, rightShown, focused: rightShown ? ws.focused : 0, group: action.group };
+      });
+      return setLayout({ ...ws, panels, group: action.group }, state.layout);
     }
     case 'groupRemoved':
       return ws.group > action.box ? { ...ws, group: ws.group - 1 } : ws;
@@ -201,7 +256,7 @@ export function reduce(ws: Workspace, action: Action): Workspace {
         tabs.splice(toIndex, 0, tab);
         return { tabs, active: toIndex };
       });
-      return { ...next, focused: to, rightShown: next.rightShown || to === 1 };
+      return reveal({ ...next, focused: to }, to);
     }
     case 'replaceCurrent':
       // The shown folder is gone: show `path` instead, without a new history step.
@@ -226,15 +281,15 @@ export function reduce(ws: Workspace, action: Action): Workspace {
         const history = tab.history.map((p) => rebasePath(p, action.from, action.to));
         return history.every((p, i) => p === tab.history[i]) ? tab : { ...tab, history };
       };
-      const panels = ws.panels.map((panel) => ({ ...panel, tabs: panel.tabs.map(follow) })) as [PanelState, PanelState];
+      const panels = ws.panels.map((panel) => ({ ...panel, tabs: panel.tabs.map(follow) }));
       return { ...ws, panels };
     }
     case 'focus':
       return ws.focused === action.side ? ws : { ...ws, focused: action.side };
-    case 'toggleRight': {
-      const rightShown = !ws.rightShown;
-      return { ...ws, rightShown, focused: rightShown ? ws.focused : 0 };
-    }
+    case 'setLayout':
+      return setLayout(ws, action.layout);
+    case 'toggleSplit':
+      return setLayout(ws, ws.layout === '1' ? '2h' : '1');
     case 'replace':
       return action.workspace;
   }
@@ -244,7 +299,9 @@ export function reduce(ws: Workspace, action: Action): Workspace {
 export interface SavedWorkspace {
   panels: { paths: string[]; active: number; titles?: (string | null)[] }[];
   focused: Side;
-  rightShown: boolean;
+  /** Missing before v0.1.10, which had two panels and `rightShown`. */
+  layout?: Layout;
+  rightShown?: boolean;
   /** Missing before v0.1.8. */
   group?: number;
 }
@@ -257,7 +314,7 @@ export function toSaved(ws: Workspace): SavedWorkspace {
       ...(p.tabs.some((t) => t.title) ? { titles: p.tabs.map((t) => t.title ?? null) } : {}),
     })),
     focused: ws.focused,
-    rightShown: ws.rightShown,
+    layout: ws.layout,
     group: ws.group,
   };
 }
@@ -268,11 +325,14 @@ export function toSaved(ws: Workspace): SavedWorkspace {
  */
 export function fromSaved(saved: unknown, fallback: Workspace, pickGroup: () => number = () => 0): Workspace {
   const s = saved as Partial<SavedWorkspace> | null;
-  if (!s || !Array.isArray(s.panels) || s.panels.length !== 2) {
+  if (!s || !Array.isArray(s.panels) || (s.panels.length !== 2 && s.panels.length !== 4)) {
     const group = pickGroup();
     return group === fallback.group ? fallback : { ...fallback, group };
   }
-  const panels = s.panels.map((p, i) => {
+  // Saved before four panels: the lower two start as the fallback's.
+  const panels = SIDES.map((i) => {
+    const p = s.panels![i];
+    if (!p) return fallback.panels[i];
     const raw = Array.isArray(p?.paths) ? p.paths : [];
     const keep = raw.map((_, j) => j).filter((j) => typeof raw[j] === 'string' && !!raw[j]);
     if (!keep.length) return fallback.panels[i];
@@ -284,11 +344,11 @@ export function fromSaved(saved: unknown, fallback: Workspace, pickGroup: () => 
       return typeof title === 'string' && title.trim() ? { ...tab, title: title.trim() } : tab;
     });
     return { tabs, active };
-  }) as [PanelState, PanelState];
-  const rightShown = s.rightShown !== false;
-  const focused: Side = s.focused === 1 && rightShown ? 1 : 0;
+  });
+  const layout: Layout = isLayout(s.layout) ? s.layout : s.rightShown === false ? '1' : '2h';
+  const focused: Side = SIDES.includes(s.focused as Side) && SHOWN[layout].includes(s.focused as Side) ? s.focused! : 0;
   const isGroup = (g: unknown): g is number => Number.isInteger(g) && (g as number) >= 0;
   const old = s.panels.map((p) => (p as { group?: unknown } | null)?.group).find(isGroup);
   const group = isGroup(s.group) ? s.group : (old ?? pickGroup());
-  return { panels, focused, rightShown, group };
+  return { panels, focused, layout, group };
 }

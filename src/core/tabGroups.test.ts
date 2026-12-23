@@ -20,12 +20,15 @@ import {
 import { createWorkspace, reduce } from './workspace';
 
 const empty = parseGroups(null);
+const none = { tabs: [], active: 0 };
 const state = (left: string[], right: string[] = [], active = 0): GroupState => ({
   panels: [
     { tabs: left.map((path) => ({ path })), active },
     { tabs: right.map((path) => ({ path })), active: 0 },
+    none,
+    none,
   ],
-  rightShown: true,
+  layout: '2h',
 });
 
 describe('tab groups (S-6)', () => {
@@ -48,11 +51,15 @@ describe('tab groups (S-6)', () => {
       panels: [
         { tabs: [{ path: 'C:\\a' }, { path: 'D:\\', title: '자료' }], active: 1 },
         { tabs: [{ path: 'E:\\' }], active: 0 },
+        { tabs: [{ path: 'C:\\a' }, { path: 'D:\\' }], active: 0 },
+        { tabs: [{ path: 'E:\\' }], active: 0 },
       ],
-      rightShown: true,
+      layout: '2h',
     });
     const g = setGroupState(empty, 0, s);
+    // Only the shown panels count.
     expect(groupTabCount(g[0])).toBe(3);
+    expect(groupTabCount({ ...g[0], state: { ...s, layout: '4' } })).toBe(6);
     expect(setGroupState(g, 0, snapshot(ws))).toBe(g);
     expect(firstEmptyGroup(g)).toBe(1);
     expect(firstEmptyGroup(g.map((x) => ({ ...x, state: s })))).toBe(0);
@@ -61,13 +68,12 @@ describe('tab groups (S-6)', () => {
   it('adds a tab to one side, removes tabs, and follows a renamed folder', () => {
     let g = addToGroup(empty, 1, 1, 'C:\\a', ' 일 ');
     expect(g[1].state).toEqual({
-      panels: [
-        { tabs: [], active: 0 },
-        { tabs: [{ path: 'C:\\a', title: '일' }], active: 0 },
-      ],
-      rightShown: true,
+      panels: [none, { tabs: [{ path: 'C:\\a', title: '일' }], active: 0 }, none, none],
+      layout: '2h',
     });
     expect(addToGroup(g, 1, 1, 'c:\\A\\')).toBe(g);
+    // A tab added to a lower panel makes the group show it.
+    expect(addToGroup(g, 1, 2, 'D:\\')[1].state?.layout).toBe('4');
     g = setGroupState(g, 0, state(['C:\\a\\b', 'D:\\', 'E:\\'], [], 2));
     const removed = removeFromGroup(g, 0, 0, 0);
     expect(removed[0].state?.panels[0]).toEqual({ tabs: [{ path: 'D:\\' }, { path: 'E:\\' }], active: 1 });
@@ -86,15 +92,11 @@ describe('tab groups (S-6)', () => {
     ]);
     expect(g[0]).toEqual({
       name: 'A',
-      state: {
-        panels: [
-          { tabs: [{ path: 'C:\\a' }], active: 0 },
-          { tabs: [], active: 0 },
-        ],
-        rightShown: false,
-      },
+      state: { panels: [{ tabs: [{ path: 'C:\\a' }], active: 0 }, none, none, none], layout: '1' },
       collapsed: false,
     });
+    const four = parseGroups([{ state: { panels: [{}, {}, {}, { tabs: [{ path: 'Z:\\' }] }], layout: '4' } }]);
+    expect(four[0].state).toEqual({ panels: [none, none, none, { tabs: [{ path: 'Z:\\' }], active: 0 }], layout: '4' });
     expect(g[1].state?.panels[0].tabs).toEqual([{ path: 'D:\\b', title: '옛' }]);
     expect(g[1].collapsed).toBe(true);
     expect(g[2].state).toBeNull();

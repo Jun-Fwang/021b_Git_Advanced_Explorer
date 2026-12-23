@@ -2,9 +2,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /** Runs against the web build, which shows the in-memory demo drives (C:\, D:\). */
 
-const panel = (page: Page, side: 0 | 1) => page.locator(`.panel[data-side="${side}"]`);
-const list = (page: Page, side: 0 | 1) => page.locator(`.file-list[data-side="${side}"]`);
-const row = (page: Page, side: 0 | 1, name: string) =>
+const panel = (page: Page, side: 0 | 1 | 2 | 3) => page.locator(`.panel[data-side="${side}"]`);
+const list = (page: Page, side: 0 | 1 | 2 | 3) => page.locator(`.file-list[data-side="${side}"]`);
+const row = (page: Page, side: 0 | 1 | 2 | 3, name: string) =>
   list(page, side).locator('.file-row', { has: page.locator(`.file-name:text-is("${name}")`) });
 
 test.beforeEach(async ({ page }) => {
@@ -99,7 +99,7 @@ test('tabs open, close and come back after a restart (T-2, T-4)', async ({ page 
 
 test('hides the right panel and hidden files from the View menu (V-1, V-2)', async ({ page }) => {
   await page.getByRole('button', { name: '보기' }).dispatchEvent('mousedown');
-  await page.getByRole('menuitem', { name: /오른쪽 패널 표시/ }).click();
+  await page.getByRole('menuitem', { name: '창 1개' }).click();
   await expect(panel(page, 1)).toHaveCount(0);
 
   await row(page, 0, 'Users').dblclick();
@@ -489,14 +489,67 @@ test('Ctrl+Z and the undo button take back a rename, a move and a copy (F-9)', a
   await expect(undoButton).toBeDisabled();
 });
 
+test('the window splits into up to four panels with the picture buttons (V-11)', async ({ page }) => {
+  const layout = (name: string) => panel(page, 0).getByRole('button', { name, exact: true });
+  const tabs = (side: 0 | 1 | 2 | 3) => panel(page, side).getByRole('tab');
+  const box = async (side: 0 | 1 | 2 | 3) => (await panel(page, side).boundingBox())!;
+  await expect(layout('좌우 2분할')).toHaveAttribute('aria-pressed', 'true');
+  await layout('4분할').click();
+  await expect(page.locator('.panel')).toHaveCount(4);
+  await expect(panel(page, 2).getByLabel('주소')).toHaveValue('C:\\');
+  await expect(panel(page, 3).getByLabel('주소')).toHaveValue('D:\\');
+  // Top-left, top-right, bottom-left, bottom-right.
+  const [a, b, c, d] = [await box(0), await box(1), await box(2), await box(3)];
+  expect(b.x).toBeGreaterThan(a.x);
+  expect(c.y).toBeGreaterThan(a.y);
+  expect(Math.abs(c.x - a.x)).toBeLessThan(2);
+  expect(Math.abs(d.y - c.y)).toBeLessThan(2);
+  await expect(page.getByRole('separator', { name: '위아래 패널 사이 경계' })).toBeVisible();
+  // Tab goes through the panels in reading order.
+  await list(page, 1).focus();
+  await page.keyboard.press('Tab');
+  await expect(panel(page, 2)).toHaveClass(/focused/);
+  // The other panel of the lower-left one is the lower-right one.
+  await page.keyboard.press('Control+t');
+  await tabs(2).nth(1).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '반대쪽 패널로 옮기기' }).click();
+  await expect(tabs(2)).toHaveCount(1);
+  await expect(tabs(3)).toHaveCount(2);
+  // Hidden panels keep their tabs.
+  await layout('좌우 2분할').click();
+  await expect(page.locator('.panel')).toHaveCount(2);
+  await layout('4분할').click();
+  await expect(tabs(3)).toHaveCount(2);
+  // Stacked: the upper and lower panels; the menu has the layouts too.
+  await layout('상하 2분할').click();
+  await expect(page.locator('.panel')).toHaveCount(2);
+  await expect(panel(page, 2)).toBeVisible();
+  await expect(panel(page, 1)).toHaveCount(0);
+  await page.getByRole('button', { name: '보기' }).dispatchEvent('mousedown');
+  await expect(page.getByRole('menuitem', { name: '상하 2분할' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  // A tab group keeps its layout; the layout is kept after a restart.
+  const nameButton = (n: number) => page.locator('h2.group-title').nth(n).locator('.group-name');
+  await layout('4분할').click();
+  await nameButton(1).click();
+  await layout('창 1개').click();
+  await expect(page.locator('.panel')).toHaveCount(1);
+  await nameButton(0).click();
+  await expect(page.locator('.panel')).toHaveCount(4);
+  await expect(tabs(3)).toHaveCount(2);
+  await page.reload();
+  await expect(page.locator('.panel')).toHaveCount(4);
+  await expect(layout('4분할')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('toolbar buttons fold, unfold and hide the right panel (021 toolbar)', async ({ page }) => {
   await panel(page, 1).getByRole('button', { name: '폴더 한 단계 더 펼치기' }).click();
   await expect(row(page, 1, 'README.md')).toBeVisible();
   await panel(page, 1).getByRole('button', { name: '폴더 모두 접기' }).click();
   await expect(row(page, 1, 'README.md')).toHaveCount(0);
-  await panel(page, 0).getByRole('button', { name: '오른쪽 패널 표시' }).click();
+  await panel(page, 0).getByRole('button', { name: '창 1개' }).click();
   await expect(panel(page, 1)).toHaveCount(0);
-  await panel(page, 0).getByRole('button', { name: '오른쪽 패널 표시' }).click();
+  await panel(page, 0).getByRole('button', { name: '좌우 2분할' }).click();
   await expect(panel(page, 1)).toBeVisible();
 });
 

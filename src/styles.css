@@ -139,6 +139,14 @@ button {
   cursor: col-resize;
 }
 
+.splitter.row {
+  right: 0;
+  bottom: auto;
+  width: auto;
+  height: 6px;
+  cursor: row-resize;
+}
+
 .splitter:hover {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
@@ -192,6 +200,8 @@ button {
 
 /* ---------- sidebar ---------- */
 .sidebar {
+  /* The sidebar runs down both rows when the panels are stacked (PRD V-11). */
+  grid-row: 1 / -1;
   overflow: auto;
   padding: 5px;
   border-right: 1px solid var(--border);
@@ -567,6 +577,21 @@ button {
   background: var(--nb-hover-bg);
 }
 
+/* The layout buttons (PRD V-11): four narrow picture buttons side by side. */
+.layout-buttons {
+  display: flex;
+  flex: none;
+  gap: 1px;
+}
+
+.nav-bar .layout-buttons button {
+  width: 26px;
+}
+
+.nav-bar .layout-buttons button.on {
+  color: var(--accent);
+}
+
 .nav-bar button.star-button {
   font-size: 17px;
 }
@@ -704,6 +729,12 @@ button {
 body.col-resizing,
 body.col-resizing * {
   cursor: col-resize !important;
+  user-select: none;
+}
+
+body.row-resizing,
+body.row-resizing * {
+  cursor: row-resize !important;
   user-select: none;
 }
 
