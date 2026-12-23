@@ -1,6 +1,6 @@
 [package]
 name = "advance-explorer"
-version = "0.1.9"
+version = "0.1.10"
 description = "Two-panel file explorer with tabs"
 authors = ["Jun-Fwang"]
 edition = "2024"
