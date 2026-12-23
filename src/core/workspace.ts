@@ -67,6 +67,8 @@ export type Action =
   | { type: 'openTab'; side: Side; index: number; path: string; title?: string }
   /** Goes to another tab group and shows what it kept; `null` (nothing kept) keeps the tabs as they are (PRD S-6). */
   | { type: 'switchGroup'; group: number; state: GroupState | null }
+  /** Tab group `box` was deleted (not the one the window is on): the groups after it move up (PRD S-7). */
+  | { type: 'groupRemoved'; box: number }
   | { type: 'closeTab'; side: Side; index: number }
   | { type: 'closeOtherTabs'; side: Side; index: number }
   | { type: 'renameTab'; side: Side; index: number; title: string }
@@ -145,6 +147,8 @@ export function reduce(ws: Workspace, action: Action): Workspace {
       const rightShown = state.rightShown;
       return { panels, rightShown, focused: rightShown ? ws.focused : 0, group: action.group };
     }
+    case 'groupRemoved':
+      return ws.group > action.box ? { ...ws, group: ws.group - 1 } : ws;
     case 'closeTab':
       return withPanel(ws, action.side, (panel) => {
         // The last tab of a panel stays: a panel always shows a folder.
@@ -283,7 +287,7 @@ export function fromSaved(saved: unknown, fallback: Workspace, pickGroup: () => 
   }) as [PanelState, PanelState];
   const rightShown = s.rightShown !== false;
   const focused: Side = s.focused === 1 && rightShown ? 1 : 0;
-  const isGroup = (g: unknown): g is number => Number.isInteger(g) && (g as number) >= 0 && (g as number) < 3;
+  const isGroup = (g: unknown): g is number => Number.isInteger(g) && (g as number) >= 0;
   const old = s.panels.map((p) => (p as { group?: unknown } | null)?.group).find(isGroup);
   const group = isGroup(s.group) ? s.group : (old ?? pickGroup());
   return { panels, focused, rightShown, group };

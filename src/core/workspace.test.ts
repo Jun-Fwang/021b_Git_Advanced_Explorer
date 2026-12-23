@@ -66,6 +66,9 @@ describe('workspace', () => {
     saved.panels[1].group = 0;
     expect(fromSaved(saved, start, () => 2).group).toBe(0);
     expect(fromSaved(null, start, () => 1).group).toBe(1);
+    // A deleted group before the window's moves its index up; one after it changes nothing.
+    expect(reduce(ws, { type: 'groupRemoved', box: 0 }).group).toBe(0);
+    expect(reduce(ws, { type: 'groupRemoved', box: 2 })).toBe(ws);
   });
 
   it('closes the other tabs and keeps a renamed tab name until the tab goes elsewhere (T-5, T-8)', () => {

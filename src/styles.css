@@ -261,6 +261,24 @@ button {
   border-left-color: var(--accent);
 }
 
+.sidebar button.group-add {
+  justify-content: center;
+  width: calc(100% - 4px);
+  margin: 0 2px 6px;
+  border: 1px dashed var(--border);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.sidebar button.group-add:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.sidebar button.group-add:disabled {
+  opacity: 0.5;
+}
+
 .group-side + .group-side {
   margin-top: 3px;
 }

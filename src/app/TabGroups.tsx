@@ -2,12 +2,15 @@ import { Fragment, useEffect, useRef, useState, type MouseEvent as ReactMouseEve
 import { addFavorite } from '../core/favorites';
 import { baseName } from '../core/fs';
 import {
+  addGroup,
   addToGroup,
   groupName,
   groupPlace,
   groupTabCount,
+  MAX_GROUPS,
   placeGroup,
   removeFromGroup,
+  removeGroup,
   renameGroup,
   setCollapsed,
   setGroupState,
@@ -18,12 +21,12 @@ import { ContextMenu, type MenuItem } from './ContextMenu';
 import { FileIcon } from './FileIcon';
 import { focusList, useExplorer } from './context';
 import { beginDrag, onGroupItemDropped, onPlaceDropped, useDragState } from './dragging';
-import { errorText, showError } from './platform';
+import { confirmAction, errorText, showError } from './platform';
 
 const SIDE_NAME = ['왼쪽', '오른쪽'] as const;
 
 /**
- * The sidebar's three tab groups as workspaces (PRD S-6). Each keeps the tabs of both panels; the
+ * The sidebar's tab groups as workspaces (PRD S-6, S-7: three at first, more with ＋, deleted from the menu). Each keeps the tabs of both panels; the
  * group the window is on follows the screen (App), and clicking another group's name shows what that
  * one kept. Under each name are its folders: a click sends the focused panel's current tab there,
  * a drag onto a tab bar opens it as a tab. A tab dropped on another group is added to the same side
@@ -96,9 +99,35 @@ export function TabGroups() {
           disabled: box === current || !groups[box].state,
           onClick: () => setGroups((g) => setGroupState(g, box, null)),
         },
+        {
+          label: '그룹 삭제',
+          disabled: box === current || groups.length <= 1,
+          onClick: () => void deleteGroup(box),
+        },
       ],
     });
   }
+
+  /** Deletes a group the window is not on, asking first when it keeps tabs (PRD S-7). */
+  async function deleteGroup(box: number) {
+    const count = groupTabCount(groups[box]);
+    const name = groupName(groups, box);
+    if (
+      count &&
+      !(await confirmAction(`'${name}' 그룹을 삭제할까요?\n저장된 탭 ${count}개도 함께 지워집니다.`, '삭제'))
+    ) {
+      return;
+    }
+    setGroups((g) => removeGroup(g, box));
+    dispatch({ type: 'groupRemoved', box });
+  }
+
+  /** Adds an empty group at the end and starts naming it (PRD S-7). */
+  const newGroup = () => {
+    if (groups.length >= MAX_GROUPS) return;
+    setGroups((g) => addGroup(g));
+    setNaming(groups.length);
+  };
 
   function openItemMenu(e: ReactMouseEvent, box: number, from: Side, index: number, item: GroupItem) {
     e.preventDefault();
@@ -233,6 +262,18 @@ export function TabGroups() {
           </Fragment>
         );
       })}
+      <button
+        className="group-add"
+        title={
+          groups.length >= MAX_GROUPS
+            ? `탭 그룹은 ${MAX_GROUPS}개까지 만들 수 있습니다`
+            : '빈 탭 그룹을 하나 더 만듭니다 (이름을 바로 정할 수 있습니다)'
+        }
+        disabled={groups.length >= MAX_GROUPS}
+        onClick={newGroup}
+      >
+        ＋ 그룹 추가
+      </button>
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
     </>
   );

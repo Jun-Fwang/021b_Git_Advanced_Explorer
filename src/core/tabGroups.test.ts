@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addGroup,
   addToGroup,
   firstEmptyGroup,
   groupName,
   groupTabCount,
+  MAX_GROUPS,
   parseGroups,
+  placeGroup,
   rebaseGroups,
   removeFromGroup,
+  removeGroup,
   renameGroup,
   setCollapsed,
   setGroupState,
@@ -97,5 +101,24 @@ describe('tab groups (S-6)', () => {
     const old = parseGroups(undefined, [[{ path: 'C:\\s' }], 'x']);
     expect(old[0].state?.panels[0].tabs).toEqual([{ path: 'C:\\s' }]);
     expect(old[1].state).toBeNull();
+  });
+
+  it('adds and deletes groups, and keeps more than three when saved (S-7)', () => {
+    let g = addGroup(empty);
+    expect(g).toHaveLength(4);
+    expect(groupName(g, 3)).toBe('그룹 4');
+    g = renameGroup(g, 3, '넷');
+    const removed = removeGroup(g, 1);
+    expect(removed.map((x) => x.name)).toEqual(['', '', '넷']);
+    expect(removeGroup(g, 9)).toBe(g);
+    expect(removeGroup([empty[0]], 0)).toHaveLength(1);
+    let full = empty;
+    while (full.length < MAX_GROUPS) full = addGroup(full);
+    expect(addGroup(full)).toBe(full);
+    expect(parseGroups(JSON.parse(JSON.stringify(g)))).toHaveLength(4);
+    expect(parseGroups([{ name: 'a' }])).toHaveLength(1);
+    expect(parseGroups(null)).toHaveLength(3);
+    expect(placeGroup('group12')).toBe(12);
+    expect(placeGroup('favorites')).toBe(-1);
   });
 });

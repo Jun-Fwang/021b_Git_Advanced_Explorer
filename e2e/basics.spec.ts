@@ -294,6 +294,43 @@ test('tab groups keep both panels like workspaces and switch between them (S-6)'
   await expect(title(2).getByRole('button', { name: '그룹 3 펼치기' })).toBeVisible();
 });
 
+test('more tab groups are added with + and deleted from the menu (S-7)', async ({ page }) => {
+  const title = (box: number) => page.locator('h2.group-title').nth(box);
+  const titles = page.locator('h2.group-title');
+  await expect(titles).toHaveCount(3);
+  // A new group is added at the end and named right away.
+  await page.getByRole('button', { name: '＋ 그룹 추가' }).click();
+  await page.getByRole('textbox', { name: '그룹 이름' }).fill('넷째');
+  await page.keyboard.press('Enter');
+  await expect(titles).toHaveCount(4);
+  await expect(title(3)).toContainText('넷째');
+  // The group the window is on cannot be deleted.
+  await title(3).locator('.group-name').click();
+  await expect(title(3)).toHaveClass(/current/);
+  await title(3).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: '그룹 삭제' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  // Deleting a group before it keeps the window on the same group.
+  await title(1).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '그룹 삭제' }).click();
+  await expect(titles).toHaveCount(3);
+  await expect(title(2)).toContainText('넷째');
+  await expect(title(2)).toHaveClass(/current/);
+  // Kept after a restart, and a group that keeps tabs is deleted after asking.
+  await page.reload();
+  await expect(titles).toHaveCount(3);
+  await expect(title(2)).toHaveClass(/current/);
+  let asked = '';
+  page.once('dialog', (d) => void (asked = d.message()));
+  await title(0).locator('.group-name').click();
+  await title(2).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '그룹 삭제' }).click();
+  await expect(titles).toHaveCount(2);
+  expect(asked).toContain('넷째');
+  await page.reload();
+  await expect(titles).toHaveCount(2);
+});
+
 test('columns resize, fit on header double-click, move, and are kept (F-13)', async ({ page }) => {
   const header = (name: string) => panel(page, 0).getByRole('columnheader', { name, exact: true });
   const width = async (name: string) => (await header(name).boundingBox())!.width;

@@ -35,14 +35,16 @@ export interface TabGroup {
 
 export type TabGroups = readonly TabGroup[];
 
-export const GROUP_COUNT = 3;
+/** Groups there are at first; more are added with the sidebar's + button (PRD S-7). */
+export const DEFAULT_GROUPS = 3;
+export const MAX_GROUPS = 20;
 
 /** The sidebar place a group's section is marked with (`data-drop-place`). */
 export const groupPlace = (box: number) => `group${box}`;
 /** The group of a sidebar place, or `-1`. */
 export const placeGroup = (place: string | null | undefined) => {
-  const box = /^group(\d)$/.exec(place ?? '')?.[1];
-  return box !== undefined && Number(box) < GROUP_COUNT ? Number(box) : -1;
+  const box = /^group(\d+)$/.exec(place ?? '')?.[1];
+  return box !== undefined ? Number(box) : -1;
 };
 
 export const groupName = (groups: TabGroups, box: number) => groups[box]?.name || `그룹 ${box + 1}`;
@@ -112,6 +114,16 @@ export function removeFromGroup(groups: TabGroups, box: number, side: 0 | 1, ind
   }) as [GroupPanel, GroupPanel];
   const empty = !panels[0].tabs.length && !panels[1].tabs.length;
   return setGroupState(groups, box, empty ? null : { ...state, panels });
+}
+
+/** Adds an empty group at the end (up to `MAX_GROUPS`). */
+export function addGroup(groups: TabGroups): TabGroups {
+  return groups.length >= MAX_GROUPS ? groups : [...groups, { name: '', state: null, collapsed: false }];
+}
+
+/** Deletes a group; the last one stays. The workspace's own group index follows (`groupRemoved`). */
+export function removeGroup(groups: TabGroups, box: number): TabGroups {
+  return groups.length <= 1 || !groups[box] ? groups : groups.filter((_, i) => i !== box);
 }
 
 export function renameGroup(groups: TabGroups, box: number, name: string): TabGroups {
@@ -187,7 +199,9 @@ function parseState(value: unknown): GroupState | null {
  */
 export function parseGroups(value: unknown, legacy: unknown[] = []): TabGroups {
   const saved = Array.isArray(value) ? value : null;
-  return Array.from({ length: GROUP_COUNT }, (_, i): TabGroup => {
+  // As many as were saved (at least one); three on the first run.
+  const count = saved ? Math.min(MAX_GROUPS, Math.max(1, saved.length)) : DEFAULT_GROUPS;
+  return Array.from({ length: count }, (_, i): TabGroup => {
     if (!saved) return { name: '', state: fromList(parseItems(legacy[i])), collapsed: false };
     const g = saved[i] as { name?: unknown; state?: unknown; items?: unknown; collapsed?: unknown } | undefined;
     if (typeof g !== 'object' || g === null) return { name: '', state: null, collapsed: false };

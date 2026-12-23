@@ -55,9 +55,9 @@ async function loadStart(): Promise<Start> {
   const right = has('D:\\') ? 'D:\\' : home;
   // Coming from a version without workspace groups, the window starts on a group with nothing kept.
   const groups = loadGroups();
-  const workspace = fromSaved(loadJson(STORAGE.workspace), createWorkspace([left], [right]), () =>
-    firstEmptyGroup(groups),
-  );
+  const saved = fromSaved(loadJson(STORAGE.workspace), createWorkspace([left], [right]), () => firstEmptyGroup(groups));
+  // A group the saved window was on may be gone (deleted, or the saved groups were broken).
+  const workspace = saved.group < groups.length ? saved : { ...saved, group: firstEmptyGroup(groups) };
   return { home, drives, workspace };
 }
 
