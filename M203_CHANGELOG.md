@@ -1,5 +1,10 @@
 # 변경 이력
 
+## [2026-12-23] v0.1.11 릴리스
+
+### Changed
+- 버전 0.1.11 (package.json, Cargo.toml, tauri.conf.json). 창 나누기 단축키 Ctrl+D 마지막 분할 모양·Ctrl+Alt+1~4 (V-12)
+
 ## [2026-12-23] 창 나누기 단축키
 
 ### Added
